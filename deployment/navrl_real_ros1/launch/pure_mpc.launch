@@ -1,0 +1,13 @@
+<launch>
+  <arg name="auto_request_offboard" default="false"/>
+  <arg name="auto_arm" default="false"/>
+
+  <node pkg="navrl_real_ros1" type="run_controller_node.py" name="navrl_controller" output="screen">
+    <param name="deploy_config" value="$(find navrl_real_ros1)/configs/deploy.yaml"/>
+    <param name="topics_config" value="$(find navrl_real_ros1)/configs/topics.yaml"/>
+    <param name="safety_config" value="$(find navrl_real_ros1)/configs/safety.yaml"/>
+    <param name="mode" value="pure_mpc"/>
+    <param name="auto_request_offboard" value="$(arg auto_request_offboard)"/>
+    <param name="auto_arm" value="$(arg auto_arm)"/>
+  </node>
+</launch>

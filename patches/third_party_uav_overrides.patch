@@ -1,0 +1,235 @@
+diff --git a/isaac-training/third_party/OmniDrones/omni_drones/envs/isaac_env.py b/isaac-training/third_party/OmniDrones/omni_drones/envs/isaac_env.py
+index 054b5a8..6f7149f 100644
+--- a/isaac-training/third_party/OmniDrones/omni_drones/envs/isaac_env.py
++++ b/isaac-training/third_party/OmniDrones/omni_drones/envs/isaac_env.py
+@@ -88,7 +88,7 @@ class IsaacEnv(EnvBase):
+         # store inputs to class
+         self.cfg = cfg
+         self.enable_render(not headless)
+-        self.enable_viewport = True
++        self.enable_viewport = bool(getattr(self.cfg.viewer, "enable_viewport", False))
+         # extract commonly used parameters
+         self.num_envs = self.cfg.env.num_envs
+         self.max_episode_length = self.cfg.env.max_episode_length
+@@ -363,7 +363,7 @@ class IsaacEnv(EnvBase):
+             return None
+         elif mode == "rgb_array":
+             # check if viewport is enabled -- if not, then complain because we won't get any data
+-            if not self.enable_viewport:
++            if not self.enable_viewport or not hasattr(self, "_rgb_annotator") or self._rgb_annotator is None:
+                 raise RuntimeError(
+                     f"Cannot render '{mode}' when enable viewport is False. Please check the provided"
+                     "arguments to the environment class at initialization."
+@@ -395,15 +395,24 @@ class IsaacEnv(EnvBase):
+ 
+         # check if viewport is enabled before creating render product
+         if self.enable_viewport:
+-            import omni.replicator.core as rep
++            try:
++                import omni.replicator.core as rep
+ 
+-            # create render product
+-            self._render_product = rep.create.render_product(
+-                "/OmniverseKit_Persp", tuple(self.cfg.viewer.resolution)
+-            )
+-            # create rgb annotator -- used to read data from the render product
+-            self._rgb_annotator = rep.AnnotatorRegistry.get_annotator("rgb", device="cpu")
+-            self._rgb_annotator.attach([self._render_product])
++                # create render product
++                self._render_product = rep.create.render_product(
++                    "/OmniverseKit_Persp", tuple(self.cfg.viewer.resolution)
++                )
++                # create rgb annotator -- used to read data from the render product
++                self._rgb_annotator = rep.AnnotatorRegistry.get_annotator("rgb", device="cpu")
++                self._rgb_annotator.attach([self._render_product])
++            except Exception as err:
++                carb.log_warn(
++                    f"Viewport render product init failed ({err}). "
++                    "Falling back to physics-only mode for this session."
++                )
++                self.enable_viewport = False
++                self._render_product = None
++                self._rgb_annotator = None
+         else:
+             carb.log_info("Viewport is disabled. Skipping creation of render product.")
+ 
+@@ -416,4 +425,3 @@ class _AgentSpecView(Dict[str, AgentSpec]):
+     def __setitem__(self, k: str, v: AgentSpec) -> None:
+         v._env = self.env
+         return self.env._agent_spec.__setitem__(k, v)
+-
+diff --git a/isaac-training/third_party/OmniDrones/omni_drones/robots/assets/usd/hummingbird.yaml b/isaac-training/third_party/OmniDrones/omni_drones/robots/assets/usd/hummingbird.yaml
+index 3a33556..f876ada 100644
+--- a/isaac-training/third_party/OmniDrones/omni_drones/robots/assets/usd/hummingbird.yaml
++++ b/isaac-training/third_party/OmniDrones/omni_drones/robots/assets/usd/hummingbird.yaml
+@@ -6,7 +6,7 @@ inertia:
+   yy: 0.007
+   yz: 0.0
+   zz: 0.012
+-mass: 0.716
++mass: 0.68
+ l: 0.34
+ drag_coef: 0.2
+ rotor_configuration:
+@@ -37,7 +37,7 @@ rotor_configuration:
+   - 1.3677728816219314e-07
+   num_rotors: 4
+   rotor_angles:
+-  - 0
+-  - 1.57079632679
+-  - 3.14159265359
+-  - -1.57079632679
++  - 0.0          # Motor 1: 前 (Front, +X)
++  - 1.57079633   # Motor 2: 左 (Left, +Y)
++  - 3.14159265   # Motor 3: 后 (Back, -X)
++  - -1.57079633  # Motor 4: 右 (Right, -Y)
+diff --git a/isaac-training/third_party/OmniDrones/omni_drones/robots/drone/multirotor.py b/isaac-training/third_party/OmniDrones/omni_drones/robots/drone/multirotor.py
+index 7c22537..5e4a7ae 100644
+--- a/isaac-training/third_party/OmniDrones/omni_drones/robots/drone/multirotor.py
++++ b/isaac-training/third_party/OmniDrones/omni_drones/robots/drone/multirotor.py
+@@ -154,6 +154,8 @@ class MultirotorBase(RobotBase):
+         self.thrusts = torch.zeros(*self.shape, self.num_rotors, 3, device=self.device)
+         self.torques = torch.zeros(*self.shape, 3, device=self.device)
+         self.forces = torch.zeros(*self.shape, 3, device=self.device)
++        self.external_forces = torch.zeros(*self.shape, 3, device=self.device)
++        self.external_torques = torch.zeros(*self.shape, 3, device=self.device)
+ 
+         self.pos, self.rot = self.get_world_poses(True)
+         self.throttle_difference = torch.zeros(self.throttle.shape[:-1], device=self.device)
+@@ -182,10 +184,39 @@ class MultirotorBase(RobotBase):
+         self.THRUST2WEIGHT_0 = self.KF_0 / (self.MASS_0 * 9.81) # TODO: get the real g
+         self.FORCE2MOMENT_0 = torch.broadcast_to(self.KF_0 / self.KM_0, self.THRUST2WEIGHT_0.shape)
+         
+-        logging.info(str(self))
+-
+         self.drag_coef = torch.zeros(*self.shape, 1, device=self.device) * self.params["drag_coef"]
+         self.intrinsics = self.intrinsics_spec.expand(self.shape).zero()
++        self._apply_param_physics()
++        logging.info(str(self))
++
++    def _apply_param_physics(self):
++        target_mass = float(self.params["mass"])
++        target_inertia = torch.tensor(
++            [
++                self.params["inertia"]["xx"],
++                self.params["inertia"]["yy"],
++                self.params["inertia"]["zz"],
++            ],
++            dtype=torch.float32,
++            device=self.device,
++        )
++
++        masses = torch.full_like(self.masses, target_mass)
++        self.base_link.set_masses(masses)
++        self.masses[:] = masses
++        self.gravity[:] = masses * 9.81
++
++        inertias = target_inertia.expand(*self.shape, 3)
++        self.base_link.set_inertias(torch.diag_embed(inertias).flatten(-2))
++        self.inertias[:] = inertias
++
++        self.MASS_0 = self.masses[0].clone()
++        self.INERTIA_0 = self.inertias[0].clone()
++        self.THRUST2WEIGHT_0 = self.KF_0 / (self.MASS_0 * 9.81)
++        self.FORCE2MOMENT_0 = torch.broadcast_to(
++            self.KF_0 / self.KM_0,
++            self.THRUST2WEIGHT_0.shape,
++        )
+ 
+     def setup_randomization(self, cfg):
+         if not self.initialized:
+@@ -276,14 +307,16 @@ class MultirotorBase(RobotBase):
+                 kz=0.3
+             ).sum(-2)
+         self.forces[:] += (self.drag_coef * self.masses) * self.vel[..., :3]
++        self.forces[:] += self.external_forces
+ 
+         self.rotors_view.apply_forces_and_torques_at_pos(
+             self.thrusts.reshape(-1, 3), 
+             is_global=False
+         )
++        total_torques = self.torques + self.external_torques
+         self.base_link.apply_forces_and_torques_at_pos(
+             self.forces.reshape(-1, 3), 
+-            self.torques.reshape(-1, 3), 
++            total_torques.reshape(-1, 3), 
+             is_global=True
+         )
+         self.throttle_difference[:] = torch.norm(self.throttle - last_throttle, dim=-1)
+@@ -338,6 +371,8 @@ class MultirotorBase(RobotBase):
+         self.torques[env_ids] = 0.0
+         self.vel[env_ids] = 0.
+         self.acc[env_ids] = 0.
++        self.external_forces[env_ids] = 0.0
++        self.external_torques[env_ids] = 0.0
+         # self.jerk[env_ids] = 0.
+         if train and "train" in self.randomization:
+             self._randomize(env_ids, self.randomization["train"])
+@@ -445,4 +480,3 @@ def separation(p0, p1, p1_d):
+     r_displacement = rel_pos - z_displacement
+     r_distance = torch.norm(r_displacement, dim=-1, keepdim=True)
+     return z_distance, r_distance
+-
+diff --git a/isaac-training/third_party/OmniDrones/omni_drones/robots/robot.py b/isaac-training/third_party/OmniDrones/omni_drones/robots/robot.py
+index 2d96446..03e48dc 100644
+--- a/isaac-training/third_party/OmniDrones/omni_drones/robots/robot.py
++++ b/isaac-training/third_party/OmniDrones/omni_drones/robots/robot.py
+@@ -60,8 +60,10 @@ class RobotBase(abc.ABC):
+     def __init__(self, name: str, cfg: RobotCfg = None, is_articulation=True) -> None:
+         if name is None:
+             name = self.__class__.__name__
++        # In long-lived debug/reload sessions, stale robot entries can survive between
++        # environment recreations. Replace the old handle instead of hard-failing.
+         if name in RobotBase._robots:
+-            raise RuntimeError
++            RobotBase._robots.pop(name, None)
+         RobotBase._robots[name] = self
+         if cfg is None:
+             cfg = self.cfg_cls()
+@@ -82,6 +84,7 @@ class RobotBase(abc.ABC):
+         self.state_spec: TensorSpec
+         self.action_spec: TensorSpec
+         self.initialized = False
++        self.spawn_scale = None
+ 
+     @classmethod
+     def __init_subclass__(cls, **kwargs):
+@@ -152,6 +155,7 @@ class RobotBase(abc.ABC):
+             usd_path=self.usd_path,
+             translation=translation,
+             orientation=orientation,
++            scale=self.spawn_scale,
+         )
+         return prim
+ 
+@@ -247,4 +251,3 @@ class RobotBase(abc.ABC):
+     
+     def get_state(self):
+         raise NotImplementedError
+-
+diff --git a/isaac-training/third_party/orbit/orbit.sh b/isaac-training/third_party/orbit/orbit.sh
+index d691555..9df12ec 100755
+--- a/isaac-training/third_party/orbit/orbit.sh
++++ b/isaac-training/third_party/orbit/orbit.sh
+@@ -82,7 +82,7 @@ install_orbit_extension() {
+     if [ -f "$1/setup.py" ];
+     then
+         echo -e "\t module: $1"
+-        ${python_exe} -m pip install --editable $1
++        ${python_exe} -m pip install --no-build-isolation --editable $1
+     fi
+ }
+ 
+diff --git a/isaac-training/third_party/tensordict/tensordict/memmap.py b/isaac-training/third_party/tensordict/tensordict/memmap.py
+index c5b2489..faf4180 100644
+--- a/isaac-training/third_party/tensordict/tensordict/memmap.py
++++ b/isaac-training/third_party/tensordict/tensordict/memmap.py
+@@ -22,7 +22,7 @@ import torch
+ 
+ from tensordict.utils import implement_for
+ 
+-from torch.multiprocessing.reductions import ForkingPickler
++from multiprocessing.reduction import ForkingPickler
+ 
+ 
+ class MemoryMappedTensor(torch.Tensor):

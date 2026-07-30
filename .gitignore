@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+
+# Isaac / training outputs
+logs/
+outputs/
+wandb/
+runs/
+*.tfevents*
+events.out.tfevents*
+checkpoint*.pt
+*.ckpt
+
+# ROS / catkin
+devel/
+build/
+install/
+log/
+.catkin_tools/
+
+# Large or generated assets
+*.bag
+*.db3
+*.zip
+*.tar
+*.tar.gz
+*.npy
+*.npz
+
+# Local tooling
+.codex
+.DS_Store
+*.bak_before_rebuild

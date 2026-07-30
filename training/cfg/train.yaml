@@ -1,0 +1,132 @@
+defaults:
+  - _self_
+  - drone
+  - ppo
+  - sim
+
+headless: false
+device: "cuda:0"
+seed: 0
+resume_ckpt: ""  # 为空表示从头训练；填写 checkpoint 路径时恢复模型、优化器、step 和 env_frames
+resume_log_dir: ""  # 为空时优先复用 checkpoint 内保存的 log_dir；否则使用这里指定的 TensorBoard 目录
+
+# Total Training Length
+max_frame_num: 12e8   #12e8 # max frame 
+eval_interval: 5000   # 降低评估插入频率，减少训练曲线因 eval/reset 造成的周期性锯齿
+save_interval: 1000 #1000
+
+# Training Environment
+env:
+  num_envs: 1024 # Number of drones for training
+  max_episode_length: 2200 #2200
+  env_spacing: 8.0 
+  shared_spawn_spacing_x: 1.0 # x-offset between independent parallel drones in the shared corridor
+  shared_spawn_y: 0 #兼容旧配置，默认作为 spawn_y 的回退值
+  spawn_y: 0.0      #起点 y
+  goal_y: 0.0       #终点 y
+  corridor_half_width_y: 0.4  # 显式设置单边墙壁距离为 0.4 m，避免继续使用 env.py 里的 0.6 默认值
+  path_y_curve_amp: 0.2  #轨迹曲线侧向振幅
+  path_y_curve_cycles: 1.0 #沿 x 方向的半波数量
+  use_rl: true
+  use_aero: true
+  use_noise: true
+  noise_std: 0.03                  # 包络外额外白噪声残差，仅作用于 y/z 通道，模拟少量未建模扰动
+  aero_crosswind_mean: 0.12        # 走廊背景横流均值，单位 m/s
+  aero_crosswind_gust_amp: 0.30    # 背景横流阵风振幅，单位 m/s
+  aero_crosswind_gust_freq: 0.45   # 背景横流阵风频率，单位 Hz
+  aero_env_phase_scale: 0.35       # 不同并行环境的横流相位偏移
+  aero_xi_on: 4.0                  # 无量纲墙距上界，xi>=4 时近壁包络关闭
+  aero_xi_min: 0.5                 # 强近壁区起点，xi<=xi_min 时近壁包络饱和
+  aero_phi_power: 2.0              # 近壁包络陡峭程度 p
+  aero_force_envelope_gain: 0.3   # 近壁稳态侧向力包络最大量级 A_F，单位 N
+  aero_moment_envelope_gain: 0.012 # 近壁稳态滚转力矩包络量级 A_M，单位 N*m
+  aero_crosswind_envelope_gain: 4.0 # 横流比 chi 映射到侧向力的系数 A_C，单位 N
+  aero_crosswind_wall_coupling: 0.8 # 靠墙时横流放大系数 lambda
+  aero_wind_moment_gain: 0.0        # 风诱导附加力矩系数 A_Mchi，单位 N*m
+  aero_z_force_gain: 0.02           # 很小的 z 向均值修正 A_z，单位 N
+  aero_noise_rho: 0.93              # AR(1) 时间相关系数 rho
+  aero_noise_wall_power: 1.5        # 靠墙后噪声强度增长指数 q
+  aero_force_noise_base: 0.01       # 侧向力基础波动 sigma0，单位 N
+  aero_force_noise_wall: 0.08       # 靠墙引起的侧向力波动 sigma1，单位 N
+  aero_force_noise_chi: 1.20        # 横流比引起的侧向力波动 sigma2，单位 N
+  aero_moment_noise_base: 0.001     # 力矩基础波动 sigma0，单位 N*m
+  aero_moment_noise_wall: 0.010     # 靠墙引起的力矩波动 sigma1，单位 N*m
+  aero_moment_noise_chi: 0.10       # 横流比引起的力矩波动 sigma2，单位 N*m
+  aero_z_noise_base: 0.003          # z 向基础波动，单位 N
+  aero_z_noise_wall: 0.015          # 靠墙引起的 z 向波动，单位 N
+  aero_z_noise_chi: 0.08            # 横流比引起的 z 向波动，单位 N
+  aero_force_clip: 2.0              # 总外部扰动力限幅，单位 N
+  aero_torque_clip: 0.15            # 总外部扰动力矩限幅，单位 N*m
+  aero_tip_speed_floor: 8.0         # 计算 chi 时桨尖速度下限，单位 m/s
+  aero_chi_clip: 0.25               # 横流比 chi 的数值限幅，避免极低转速时失真；经验上 0~0.08 常规、0.08~0.14 强扰动、0.14~0.18 极限测试
+  nominal_hold_position: false
+  nominal_ref_speed: 1.2
+  reset_pos_jitter_x: 1.2
+  reset_pos_jitter_y: 0.08
+  reset_yaw_jitter: 0.18
+  reset_vel_jitter_xy: 0.12
+  goal_tolerance: 0.5
+  goal_bonus: 15.0
+  success_avg_tracking_error: 2.0   # 成功时整回合平均参考跟踪误差上限
+  success_min_wall_distance: 0.2   # 成功时整回合最小离墙距离下限
+  hold_altitude: 2.0
+  hold_kp_z: 2.0
+  hold_kd_z: 1.2
+  progress_reward_scale: 2.0           # 局部参考推进奖励，保留但弱化
+  goal_progress_reward_scale: 10.0     # 任务终点推进奖励，优先鼓励真正完成任务
+  velocity_alignment_reward_scale: 1.2 # 速度与参考轨迹方向一致的奖励
+  tracking_error_penalty_weight: 0.30  # 对参考轨迹整体跟踪误差的惩罚
+  height_penalty_weight: 3.0           # 高度误差惩罚
+  attitude_penalty_tilt_start: 0.18    # 姿态惩罚死区；滚转/俯仰倾角低于约 10 度时不额外处罚
+  attitude_penalty_weight: 1.0         # 超过死区后的姿态稳定性惩罚，鼓励贴墙时仍保持机体平稳
+  smooth_penalty_weight: 0.05          # 速度变化过猛惩罚
+  collision_penalty_weight: 15.0       # 碰撞惩罚
+  cost_smooth_penalty_weight: 0.002     # PPO cost_params 相邻两步变化过快的惩罚
+  near_wall_penalty_distance: 0.21     # 只有十分接近墙壁时才触发距离惩罚，允许策略贴墙通过
+  near_wall_penalty_weight: 4.0        # 近壁惩罚权重；距离阈值缩小后同步减弱，避免过早推离墙面
+  risk_penalty_weight: 1.2             # 降低 risk 主导程度，避免 reward 长期被高风险惩罚压住
+  motor_test_enable: false
+  motor_test_base_cmd: -0.45
+  motor_test_pulse_delta: 0.25
+  motor_test_pulse_steps: 30
+  motor_test_rest_steps: 30
+  motor_test_log_interval: 10
+  mpc:
+    horizon: 15               # 预测步数，增大可看得更远，但计算更慢
+    preview_time: 0.25        # 预瞄时长，增大后轨迹更平滑但响应更慢
+    max_speed_xy: 1.5         # 基础横向速度上限，收紧到真实工作区间以放大 RL 对速度调节和风险归一化的影响
+    max_speed_z: 0.6          # 基础垂向速度上限
+    max_acc_xy: 2.0           # 基础横向加速度上限
+    max_acc_z: 1.2            # 基础垂向加速度上限
+    q_pos_xy: 10.0            # 横向/前向位置误差代价，越大越贴参考轨迹
+    q_pos_z: 14.0             # 高度位置误差代价
+    q_vel_xy: 3.0             # 横向/前向速度误差代价
+    q_vel_z: 4.0              # 垂向速度误差代价
+    r_acc_xy: 0.45            # 横向控制输入代价，越大动作越平滑
+    r_acc_z: 0.65             # 垂向控制输入代价
+    terminal_weight: 8.0      # 终端状态权重，越大越强调预测末端误差
+    delta_q_y_gain: 1.5      # PPO 的 delta_q_y 对横向位置权重的放大系数
+    delta_q_v_gain: 0.5       # PPO 的 delta_q_v 对速度权重的放大系数
+    delta_r_u_gain: 0.4       # PPO 的 delta_r_u 对控制代价的放大系数
+    safe_bias_gain: 0.45        # 继续增强 RL 对近壁紧急横向修正的实际影响，让 safe_bias_y 更容易拉开
+    max_safe_bias_y: 0.30       # 略放宽紧急横向修正上限，避免 bias 还没拉开就先被夹死
+    safe_bias_activation_margin: 0.35  # 放宽近壁触发范围，让 safe_bias_y 不必等到非常贴墙才显著出现
+    safe_bias_min_risk_diff: 0.05      # 左右风险稍有差异就允许触发 safe_bias_y
+    risk_activation_margin: 0.28       # 风险激活距离，env 与 MPC 共用同一公式
+    risk_speed_weight: 0.35            # 近壁时速度对风险分数的放大权重，env 与 MPC 共用
+    speed_reduction_gain: 0.80         # 高风险时主动降速强度
+    min_speed_scale: 0.45              # 最低速度缩放，避免过度保守停住
+    min_acc_scale: 0.50                # 最低加速度缩放，避免失去修正能力
+    safety_band: 0.35                  # 离墙多远开始进入保守控制区
+
+viewer:
+  eye: [0., 40., 40.]
+  lookat: [0., 2.5, 0.]
+  resolution: [960, 720]
+  enable_viewport: false
+  enable_recording: false
+  debug_env_id: 0
+
+tensorboard:
+  log_dir: ./logs
+  name: navigation_training

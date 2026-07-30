@@ -1,0 +1,56 @@
+{
+  "state_mean": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "state_std": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "state_normalization_source": "identity",
+  "state_normalization_note": "Training currently feeds raw 14D state into the policy; no saved state normalization artifact was found.",
+  "action_names": [
+    "cost_delta_q_y",
+    "cost_delta_q_v",
+    "cost_delta_r_u",
+    "cost_w_left",
+    "cost_w_right",
+    "cost_w_emergency",
+    "cost_w_speed"
+  ],
+  "action_limit": 1.0,
+  "lidar_shape": [
+    1,
+    4,
+    36
+  ],
+  "checkpoint_path": "/home/pc/NavRL/isaac-training/logs/navigation_training_rl_aero_noise0.03_20260402_203526/checkpoint_18000_20260403_092852.pt",
+  "checkpoint_step": 18000,
+  "checkpoint_env_frames": 589824000,
+  "checkpoint_saved_at": "2026-04-03T09:28:52",
+  "exported_at": "2026-04-08T15:00:59"
+}

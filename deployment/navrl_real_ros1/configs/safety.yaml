@@ -1,0 +1,11 @@
+max_position_step_m: 0.30
+max_velocity_xy_mps: 1.50
+max_velocity_z_mps: 0.60
+max_acc_xy_mps2: 2.00
+max_acc_z_mps2: 1.20
+max_hover_xy_error_m: 1.50
+max_tilt_rad: 0.52
+observation_stale_timeout_sec: 0.25
+force_pure_mpc_on_rl_failure: true
+force_hover_on_state_loss: true
+wall_guard_margin_m: 0.20

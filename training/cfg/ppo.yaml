@@ -1,0 +1,20 @@
+algo:
+  feature_extractor:
+    learning_rate: 2e-4  # 略降编码器学习率，减小 noisy batch 下的特征抖动
+
+  actor:
+    learning_rate: 2e-4  # 策略网络学习率，过大时动作容易剧烈摆动
+    clip_ratio: 0.1      # PPO 策略裁剪范围，越小越稳，越大更新越激进
+    action_limit: 1.0    # 7维 cost_params 输出上限；太小学不会调参，太大容易打满
+    max_grad_norm: 1.0   # actor 梯度裁剪阈值，抑制训练发散
+
+  critic:
+    learning_rate: 2e-4  # 降低 critic 学习率，减轻 value 追 batch 噪声带来的波动
+    clip_ratio: 0.1      # critic 更新裁剪范围，减小价值函数震荡
+    max_grad_norm: 1.0   # critic 梯度裁剪阈值
+
+  entropy_loss_coefficient: 5e-4 # 熵正则系数，增大可加强探索
+  reward_scale: 0.1              # 奖励缩放系数，控制优势函数量级
+  training_frame_num: 32         # 每次 PPO 更新使用的时间步长度
+  training_epoch_num: 3          # 减少同一批数据的重复拟合，缓和 PPO 更新振荡
+  num_minibatches: 16            # 每轮 epoch 划分的小批量数量

@@ -1,0 +1,12 @@
+drone:
+  model_name: "hummingbird"
+  mass_kg: 1.08            # 实验机整机重量 1080 g
+  axis_distance_m: 0.15    # 实验机轴距 150 mm；用于整机统一缩放，并同步更新控制器中的力臂参数
+  rotor_radius_m: 0.045    # 单桨半径近似值；用于 xi=d/R 与 chi=v_c/(Omega R) 的无量纲化
+  inertia_override: []     # 若后续获得真实惯量，填写 [Ixx, Iyy, Izz]，单位 kg*m^2
+
+sensor:
+  lidar_range: 4.
+  lidar_vfov: [-10, 20.] # degree
+  lidar_vbeams: 4 # number of vertical beams
+  lidar_hres: 10. # degree

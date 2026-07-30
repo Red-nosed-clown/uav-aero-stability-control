@@ -1,0 +1,19 @@
+mavros_state: /mavros/state
+odom: /mavros/local_position/odom
+imu: /mavros/imu/data
+pose: /mavros/local_position/pose
+velocity_local: /mavros/local_position/velocity_local
+
+# Mid-360 is converted from the transformed /cloud_registered pointcloud to a
+# planar LaserScan on /scan.
+scan: /scan
+pointcloud: /cloud_registered
+
+goal: /navrl/goal
+setpoint_raw_local: /mavros/setpoint_raw/local
+setpoint_raw_attitude: /mavros/setpoint_raw/attitude
+set_mode_srv: /mavros/set_mode
+arm_srv: /mavros/cmd/arming
+observation_debug: /navrl/debug/observation
+controller_debug: /navrl/debug/controller
+wall_metrics: /navrl/debug/wall_metrics

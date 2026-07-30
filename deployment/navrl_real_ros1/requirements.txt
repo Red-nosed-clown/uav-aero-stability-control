@@ -1,0 +1,3 @@
+numpy>=1.23
+onnxruntime>=1.16
+PyYAML>=6.0

@@ -1,0 +1,93 @@
+control_rate_hz: 20.0
+loop_timeout_sec: 0.25
+default_mode: offboard_hover
+hover_altitude_m: 1.5
+# 以锁定的起飞点高度为基准做缓升，避免局部原点与地面不一致时直接跳高。
+hover_altitude_relative_to_takeoff: true
+use_state_only_policy_fallback: true
+auto_request_offboard: false
+auto_arm: false
+offboard_prestream_count: 60
+offboard_prestream_rate_hz: 20.0
+# 起飞前先等一小段时间拿到稳定状态，再开始预推流和锁定起飞点。
+startup_state_wait_sec: 3.0
+# 垂直参考做缓升，不要一步跳到目标高度。
+hover_takeoff_ramp_sec: 3.5
+# 在达到目标高度前，pure_mpc / mpc_rl 先保持竖直起飞，不释放前向参考。
+takeoff_hold_release_margin_m: 0.25
+# 从 hover 切到 pure_mpc / mpc_rl 时，先慢慢释放前向参考，避免实机俯仰后掉高。
+hover_to_tracking_ramp_sec: 2.5
+hover_to_tracking_initial_speed_scale: 0.10
+log_every_n: 20
+
+reference:
+  # 实机先保守：降低前进参考速度，避免 pure_mpc 追点过猛产生位置抖动。
+  nominal_ref_speed: 0.35
+  preview_time: 0.30
+  hold_altitude: 1.5
+  goal_x_ahead_m: 4.0
+  goal_y: 0.0
+  path_y_curve_amp: 0.0
+  path_y_curve_cycles: 1.0
+
+observation:
+  lidar_vbeams: 16
+  lidar_hbeams: 36
+  lidar_fill_value: 10.0
+  state_dim: 14
+  action_dim: 7
+
+policy:
+  model_path: models/actor.onnx
+  normalization_path: models/normalization.json
+  action_limit: 1.0
+  low_pass_alpha: 0.35
+  max_action_delta: 0.10
+  inference_timeout_sec: 0.03
+
+vehicle:
+  # Keep this mass in sync with mpc.mass until the controller is refactored to
+  # use a single vehicle-parameter source of truth.
+  mass: 1.08
+  gravity_mps2: 9.81
+  # Normalized collective thrust that produces a near-hover command in PX4.
+  # This usually needs SITL or bench calibration before real flight, and MAVROS
+  # setpoint_raw/thrust_scaling must be configured for AttitudeTarget mode.
+  hover_thrust: 0.50
+  min_thrust: 0.10
+  max_thrust: 0.90
+  max_tilt_rad: 0.35
+
+mpc:
+  dt: 0.05
+  horizon: 15
+  mass: 1.08
+  corridor_half_width: 0.4
+  wall_margin: 0.17
+  preview_time: 0.30
+  # 实机 pure_mpc 的第一目标是稳，不是快。
+  max_speed_xy: 0.60
+  max_speed_z: 0.35
+  max_acc_xy: 0.80
+  max_acc_z: 0.60
+  # 降低位置项，增加速度/控制代价，给闭环更多阻尼。
+  q_pos_xy: 10
+  q_pos_z: 10.0
+  q_vel_xy: 4.0
+  q_vel_z: 4.5
+  r_acc_xy: 1.00
+  r_acc_z: 1.40
+  terminal_weight: 5.0
+  delta_q_y_gain: 1.5
+  delta_q_v_gain: 0.5
+  delta_r_u_gain: 0.4
+  safe_bias_gain: 0.45
+  max_safe_bias_y: 0.30
+  safe_bias_activation_margin: 0.35
+  safe_bias_min_risk_diff: 0.05
+  risk_activation_margin: 0.28
+  risk_speed_weight: 0.35
+  speed_reduction_gain: 0.80
+  min_speed_scale: 0.45
+  min_acc_scale: 0.50
+  safety_band: 0.35

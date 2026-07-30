@@ -1,0 +1,58 @@
+<launch>
+  <arg name="mode" default="offboard_hover"/>
+  <arg name="auto_request_offboard" default="false"/>
+  <arg name="auto_arm" default="false"/>
+  <arg name="deploy_config" default="$(find navrl_real_ros1)/configs/deploy_real.yaml"/>
+  <arg name="topics_config" default="$(find navrl_real_ros1)/configs/topics_mid360.yaml"/>
+  <arg name="safety_config" default="$(find navrl_real_ros1)/configs/safety_real.yaml"/>
+  <arg name="enable_logger" default="false"/>
+  <arg name="logger_config" default="$(find navrl_real_ros1)/configs/logger_real.yaml"/>
+  <arg name="logger_run_tag" default=""/>
+  <arg name="enable_pointcloud_to_scan" default="true"/>
+  <arg name="pointcloud_topic" default="/cloud_registered"/>
+  <arg name="scan_topic" default="/scan"/>
+  <arg name="scan_target_frame" default="base_link"/>
+  <arg name="scan_transform_tolerance" default="0.10"/>
+  <arg name="scan_min_height" default="-1.0"/>
+  <arg name="scan_max_height" default="1.0"/>
+  <arg name="scan_angle_min" default="-3.14159"/>
+  <arg name="scan_angle_max" default="3.14159"/>
+  <arg name="scan_angle_increment" default="0.01745"/>
+  <arg name="scan_time" default="0.10"/>
+  <arg name="scan_range_min" default="0.10"/>
+  <arg name="scan_range_max" default="15.0"/>
+
+  <include file="$(find navrl_real_ros1)/launch/mid360_pointcloud_to_scan.launch"
+           if="$(arg enable_pointcloud_to_scan)">
+    <arg name="pointcloud_topic" value="$(arg pointcloud_topic)"/>
+    <arg name="scan_topic" value="$(arg scan_topic)"/>
+    <arg name="target_frame" value="$(arg scan_target_frame)"/>
+    <arg name="transform_tolerance" value="$(arg scan_transform_tolerance)"/>
+    <arg name="min_height" value="$(arg scan_min_height)"/>
+    <arg name="max_height" value="$(arg scan_max_height)"/>
+    <arg name="angle_min" value="$(arg scan_angle_min)"/>
+    <arg name="angle_max" value="$(arg scan_angle_max)"/>
+    <arg name="angle_increment" value="$(arg scan_angle_increment)"/>
+    <arg name="scan_time" value="$(arg scan_time)"/>
+    <arg name="range_min" value="$(arg scan_range_min)"/>
+    <arg name="range_max" value="$(arg scan_range_max)"/>
+  </include>
+
+  <node pkg="navrl_real_ros1" type="run_controller_node.py" name="navrl_controller" output="screen">
+    <param name="deploy_config" value="$(arg deploy_config)"/>
+    <param name="topics_config" value="$(arg topics_config)"/>
+    <param name="safety_config" value="$(arg safety_config)"/>
+    <param name="mode" value="$(arg mode)"/>
+    <param name="auto_request_offboard" value="$(arg auto_request_offboard)"/>
+    <param name="auto_arm" value="$(arg auto_arm)"/>
+  </node>
+
+  <node if="$(arg enable_logger)"
+        pkg="navrl_real_ros1"
+        type="state_logger_node.py"
+        name="navrl_state_logger"
+        output="screen"
+        args="--config $(arg logger_config)">
+    <param name="run_tag" value="$(arg logger_run_tag)"/>
+  </node>
+</launch>

@@ -1,0 +1,75 @@
+control_rate_hz: 20.0
+loop_timeout_sec: 0.25
+default_mode: offboard_hover
+hover_altitude_m: 1.5
+use_state_only_policy_fallback: true
+auto_request_offboard: false
+auto_arm: false
+offboard_prestream_count: 40
+offboard_prestream_rate_hz: 20.0
+log_every_n: 20
+
+reference:
+  nominal_ref_speed: 1.2
+  preview_time: 0.25
+  hold_altitude: 1.5
+  goal_x_ahead_m: 8.0
+  goal_y: 0.0
+  path_y_curve_amp: 0.0
+  path_y_curve_cycles: 1.0
+
+observation:
+  lidar_vbeams: 16
+  lidar_hbeams: 36
+  lidar_fill_value: 10.0
+  state_dim: 14
+  action_dim: 7
+
+policy:
+  model_path: models/actor.onnx
+  normalization_path: models/normalization.json
+  action_limit: 1.0
+  low_pass_alpha: 0.35
+  max_action_delta: 0.10
+  inference_timeout_sec: 0.03
+
+vehicle:
+  mass: 1.21
+  gravity_mps2: 9.81
+  # AttitudeTarget mode also needs MAVROS setpoint_raw/thrust_scaling.
+  hover_thrust: 0.15
+  min_thrust: 0.01
+  max_thrust: 0.2
+  max_tilt_rad: 0.52
+
+mpc:
+  dt: 0.05
+  horizon: 15
+  mass: 1.08
+  corridor_half_width: 0.4
+  wall_margin: 0.17
+  preview_time: 0.25
+  max_speed_xy: 1.5
+  max_speed_z: 0.6
+  max_acc_xy: 2.0
+  max_acc_z: 1.2
+  q_pos_xy: 10.0
+  q_pos_z: 14.0
+  q_vel_xy: 3.0
+  q_vel_z: 4.0
+  r_acc_xy: 0.45
+  r_acc_z: 0.65
+  terminal_weight: 8.0
+  delta_q_y_gain: 1.5
+  delta_q_v_gain: 0.5
+  delta_r_u_gain: 0.4
+  safe_bias_gain: 0.45
+  max_safe_bias_y: 0.30
+  safe_bias_activation_margin: 0.35
+  safe_bias_min_risk_diff: 0.05
+  risk_activation_margin: 0.28
+  risk_speed_weight: 0.35
+  speed_reduction_gain: 0.80
+  min_speed_scale: 0.45
+  min_acc_scale: 0.50
+  safety_band: 0.35

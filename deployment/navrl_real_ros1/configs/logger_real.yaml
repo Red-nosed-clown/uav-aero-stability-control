@@ -1,0 +1,182 @@
+node_name: state_logger_node
+
+output_root: ~/navrl_real_logs
+log_rate_hz: 100
+clock_source: imu
+wait_topic_timeout_sec: 5.0
+stale_warn_threshold_sec: 0.5
+
+save_csv: true
+save_rosbag: true
+rosbag_extra_args:
+  - --lz4
+
+# Run-level labels. They will be written into every CSV row unless
+# an environment/event topic overrides them later.
+frame_id: W_ENU
+exp_id: exp000
+segment_id: preflight
+event_code: ""
+corridor_id: corridor_a
+wind_level: calm
+aircon_state: "off"
+fan_state: "off"
+door_state: closed
+speed_level: low
+trajectory_type: centerline
+battery_level: not_logged
+comment: ""
+run_prefix: navrl_real
+
+# Vehicle geometry used to compute wall clearance:
+# g_L = d_L_center - (arm_length_m + rotor_radius_m)
+# g_R = d_R_center - (arm_length_m + rotor_radius_m)
+arm_length_m: 0.15
+rotor_radius_m: 0.05
+# clearance_offset_m: 0.20  # optional override
+
+# IMU convention:
+# - specific_force: accelerometer contains gravity, export reconstructs world linear acceleration
+# - no_gravity: accelerometer is already gravity-compensated
+imu_accel_mode: specific_force
+gravity_mps2: 9.81
+alpha_source: gx_imu
+
+# Wall-distance source selection:
+# - If you have a 2D lidar, prefer scan_topic and let logger estimate d_L_center / d_R_center directly.
+# - If controller_node publishes /navrl/debug/wall_metrics, keep wall_metrics_topic enabled to log
+#   the package-side processed wall distances.
+# - If you already publish wall distances from another node, leave left_wall_topic / right_wall_topic enabled.
+# - Processed wall-distance topics will overwrite scan-derived values when both are present.
+scan_topic: /scan
+scan_topic_type: sensor_msgs/LaserScan
+scan_distance_min_m: 0.05
+scan_distance_max_m: 10.0
+scan_left_sector_deg: [45.0, 135.0]
+scan_right_sector_deg: [-135.0, -45.0]
+scan_smoothing_alpha: 0.4
+scan_reduction: percentile
+scan_percentile: 10.0
+
+# Export rules used by export_identification_csv.py.
+export:
+  target_rate_hz: 100.0
+  max_gap_sec: 0.20
+  linear_fields:
+    - x
+    - y
+    - z
+    - vx
+    - vy
+    - vz
+    - qx
+    - qy
+    - qz
+    - qw
+    - wx
+    - wy
+    - wz
+    - x_ref
+    - y_ref
+    - z_ref
+    - vx_ref
+    - vy_ref
+    - vz_ref
+    - yaw_ref
+    - ax_nom
+    - ay_nom
+    - az_nom
+    - alpha_x_nom
+  nearest_fields:
+    - thrust_cmd
+    - roll_cmd
+    - pitch_cmd
+    - yaw_cmd
+    - wx_cmd
+    - wy_cmd
+    - wz_cmd
+    - motor_1
+    - motor_2
+    - motor_3
+    - motor_4
+    - battery_v
+    - battery_i
+    - d_L_center
+    - d_R_center
+  window_average_fields:
+    - ax_imu
+    - ay_imu
+    - az_imu
+    - gx_imu
+    - gy_imu
+    - gz_imu
+
+imu_topic: /mavros/imu/data
+imu_topic_type: sensor_msgs/Imu
+imu_topic_required: true
+
+pose_topic: /mavros/local_position/pose
+pose_topic_type: geometry_msgs/PoseStamped
+
+vel_topic: /mavros/local_position/velocity_local
+vel_topic_type: geometry_msgs/TwistStamped
+
+ref_topic: /navrl/debug/controller
+ref_topic_type: navrl_real_ros1/ControllerDebug
+
+# The current real-flight package exposes high-level reference and nominal data
+# on /navrl/debug/controller. Low-level thrust / attitude commands are not
+# published separately yet, so cmd_topic is left disabled by default.
+cmd_topic: /navrl/debug/controller
+cmd_topic_type: navrl_real_ros1/ControllerDebug
+
+# motor_topic: /motor_speed
+# motor_topic_type: std_msgs/Float32MultiArray
+
+wall_metrics_topic: /navrl/debug/wall_metrics
+wall_metrics_topic_type: navrl_real_ros1/WallMetrics
+
+# Optional direct wall-distance topics. Use these if another node already
+# publishes left/right wall distance and you do not want logger to estimate
+# them from /scan.
+# left_wall_topic: /corridor/left_distance
+# left_wall_topic_type: std_msgs/Float32
+#
+# right_wall_topic: /corridor/right_distance
+# right_wall_topic_type: std_msgs/Float32
+
+mode_topic: /mavros/state
+mode_topic_type: mavros_msgs/State
+
+# Battery logging disabled for the current real-flight collection setup.
+# battery_topic: /mavros/battery
+# battery_topic_type: sensor_msgs/BatteryState
+
+# The controller debug topic already carries accel_cmd, so it is used as the
+# nominal source for ax_nom / ay_nom / az_nom by default.
+nominal_topic: /navrl/debug/controller
+nominal_topic_type: navrl_real_ros1/ControllerDebug
+
+# Optional event topic. Recommended payload examples:
+#   std_msgs/String: "event_code=enter_corridor,segment_id=centerline"
+#   std_msgs/String: "event_code=manual_takeover,comment=pilot override"
+event_topic: /navrl/logger/event
+event_topic_type: std_msgs/String
+
+# Optional environment/label topic. Recommended payload examples:
+#   std_msgs/String: "wind_level=fan_low,aircon_state=off,door_state=closed"
+#   std_msgs/String: "speed_level=mid,trajectory_type=left_wall,battery_level=80_90"
+environment_topic: /navrl/logger/environment
+environment_topic_type: std_msgs/String
+
+# Optional. If omitted, rosbag records every subscribed topic above.
+rosbag_topics:
+  - /mavros/imu/data
+  - /mavros/local_position/pose
+  - /mavros/local_position/velocity_local
+  - /scan
+  - /navrl/debug/controller
+  - /navrl/debug/wall_metrics
+  - /mavros/state
+  - /navrl/logger/event
+  - /navrl/logger/environment
