@@ -86,14 +86,14 @@ def prompt_reload_or_quit(message: str) -> str:
 
 def load_runtime_modules():
     from omni_drones.robots.robot import RobotBase
-    from isaac_env_compat import get_isaac_env_class
+    from simulation.isaac_env_compat import get_isaac_env_class
 
     IsaacEnv = get_isaac_env_class()
 
-    import batch_mpc as batch_mpc_module
-    import env as env_module
-    import ppo as ppo_module
-    import utils as utils_module
+    from control import batch_mpc
+    from evaluation import flight_metrics
+    from learning import ppo, ppo_components
+    from simulation import frames, navigation_env
 
     # IsaacEnv rejects redefining the same subclass name on reload.
     IsaacEnv.REGISTRY.pop("NavigationEnv", None)
@@ -101,11 +101,13 @@ def load_runtime_modules():
     RobotBase._robots.clear()
 
     importlib.invalidate_caches()
-    importlib.reload(batch_mpc_module)
-    importlib.reload(utils_module)
-    importlib.reload(ppo_module)
-    importlib.reload(env_module)
-    return env_module, ppo_module, utils_module
+    importlib.reload(batch_mpc)
+    importlib.reload(flight_metrics)
+    importlib.reload(ppo_components)
+    importlib.reload(ppo)
+    importlib.reload(frames)
+    importlib.reload(navigation_env)
+    return navigation_env, ppo, flight_metrics
 
 
 def close_runtime_objects(collector=None, writer=None, env=None):
@@ -161,7 +163,7 @@ def close_runtime_objects(collector=None, writer=None, env=None):
         pass
 
 
-def run_training_session(cfg, env_module, ppo_module, utils_module, interrupt_handler):
+def run_training_session(cfg, env_module, ppo_module, metrics_module, interrupt_handler):
     from omni_drones.robots import RobotBase
     from omni_drones.utils.torchrl import EpisodeStats, SyncDataCollector
     from torchrl.collectors.collectors import _Interruptor
@@ -193,7 +195,7 @@ def run_training_session(cfg, env_module, ppo_module, utils_module, interrupt_ha
         else:
             policy = ppo_module.ZeroPolicy(transformed_env.action_spec, cfg.device)
 
-        episode_stats_keys = utils_module.select_episode_stat_keys([
+        episode_stats_keys = metrics_module.select_episode_stat_keys([
             k
             for k in transformed_env.observation_spec.keys(True, True)
             if isinstance(k, tuple) and k[0] == "stats"
@@ -247,7 +249,7 @@ def run_training_session(cfg, env_module, ppo_module, utils_module, interrupt_ha
                         "config/critic_max_grad_norm": float(cfg.algo.critic.max_grad_norm),
                     }
                 )
-            info.update(utils_module.collect_live_metrics(data, cfg, prefix="train/live"))
+            info.update(metrics_module.collect_live_metrics(data, cfg, prefix="train/live"))
 
             if cfg.env.use_rl:
                 train_loss_stats = policy.update(data)
@@ -269,7 +271,7 @@ def run_training_session(cfg, env_module, ppo_module, utils_module, interrupt_ha
                 env.enable_render(True)
                 env.eval()
                 policy.eval()
-                eval_info = utils_module.evaluate(
+                eval_info = metrics_module.evaluate(
                     env=transformed_env,
                     policy=policy,
                     seed=cfg.seed,
@@ -282,7 +284,7 @@ def run_training_session(cfg, env_module, ppo_module, utils_module, interrupt_ha
                 env.reset()
                 info.update(eval_info)
 
-            info = utils_module.filter_tensorboard_info(info)
+            info = metrics_module.filter_tensorboard_info(info)
 
             for key, value in info.items():
                 if isinstance(value, (int, float)):
@@ -307,14 +309,14 @@ def main(cfg):
     try:
         while True:
             try:
-                env_module, ppo_module, utils_module = load_runtime_modules()
+                env_module, ppo_module, metrics_module = load_runtime_modules()
                 print("\n" + "=" * 72)
                 print(
                     f"[NavRL reload] Modules refreshed at "
                     f"{datetime.datetime.now().strftime('%H:%M:%S')}"
                 )
                 print("=" * 72)
-                run_training_session(cfg, env_module, ppo_module, utils_module, interrupt_handler)
+                run_training_session(cfg, env_module, ppo_module, metrics_module, interrupt_handler)
             except ReloadRequested:
                 choice = prompt_reload_or_quit("Current run interrupted.")
                 if choice == "q":

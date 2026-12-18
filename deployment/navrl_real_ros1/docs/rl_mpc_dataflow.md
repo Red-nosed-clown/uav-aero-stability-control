@@ -51,7 +51,7 @@ PX4 Offboard
 
 ## 2. RL Input
 
-RL input is built in [obs_builder.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/obs_builder.py).
+RL input is built in [obs_builder.py](../src/observation/obs_builder.py).
 
 It has two parts.
 
@@ -96,7 +96,7 @@ If no valid lidar is available, a filled default tensor is used.
 
 ## 3. RL Output
 
-RL output is produced by [policy_runtime.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/policy_runtime.py).
+RL output is produced by [policy_runtime.py](../src/policy_runtime.py).
 
 It is a 7D vector:
 
@@ -121,7 +121,7 @@ So deployment RL is intentionally conservative.
 
 ## 4. How RL Changes MPC
 
-This happens in [mpc_core.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/mpc_core.py).
+This happens in [mpc_core.py](../src/control/mpc_core.py).
 
 RL affects MPC in three ways.
 
@@ -197,7 +197,7 @@ There is no motor mixing here.
 
 ## 6. What Is Sent To PX4
 
-The final sending is done in [offboard_sender.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/offboard_sender.py).
+The final sending is done in [offboard_sender.py](../src/ros_interface/offboard_sender.py).
 
 The node publishes `mavros_msgs/PositionTarget` with:
 

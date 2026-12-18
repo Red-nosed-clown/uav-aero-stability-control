@@ -8,10 +8,10 @@ import trimesh
 from tensordict.tensordict import TensorDict, TensorDictBase
 from torchrl.data import CompositeSpec, DiscreteTensorSpec, UnboundedContinuousTensorSpec
 
-from isaac_env_compat import AgentSpec, IsaacEnv
+from .isaac_env_compat import AgentSpec, IsaacEnv
 
 _ORBIT_EXT_PATH = (
-    Path(__file__).resolve().parents[2]
+    Path(__file__).resolve().parents[3]
     / "third_party"
     / "orbit"
     / "source"
@@ -22,11 +22,11 @@ if str(_ORBIT_EXT_PATH) not in sys.path:
     sys.path.insert(0, str(_ORBIT_EXT_PATH))
 
 import omni.isaac.orbit.sim as sim_utils
-from batch_mpc import BatchIPC_MPC, compute_wall_risk
+from control.batch_mpc import BatchIPC_MPC, compute_wall_risk
 from omni_drones.controllers import AttitudeController
 from omni_drones.robots.drone import MultirotorBase
 from omni_drones.utils.torch import euler_to_quaternion, quat_axis, quaternion_to_euler
-from utils import vec_to_new_frame
+from .frames import vec_to_new_frame
 
 
 class NavigationEnv(IsaacEnv):

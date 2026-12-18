@@ -9,7 +9,7 @@ SRC_DIR = os.path.join(PACKAGE_ROOT, "src")
 if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
-from obs_builder import ObservationBuilder, ObservationConfig
+from observation.obs_builder import ObservationBuilder, ObservationConfig
 
 
 def main() -> None:

@@ -22,8 +22,8 @@ from torchrl.envs.transforms import Compose, TransformedEnv
 from torchrl.envs.utils import ExplorationType
 
 from omni_drones.utils.torchrl import EpisodeStats, SyncDataCollector
-from ppo import PPO, ZeroPolicy
-from utils import evaluate, collect_live_metrics, select_episode_stat_keys, filter_tensorboard_info
+from learning.ppo import PPO, ZeroPolicy
+from evaluation.flight_metrics import evaluate, collect_live_metrics, select_episode_stat_keys, filter_tensorboard_info
 
 FILE_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "cfg")
 
@@ -133,7 +133,7 @@ def main(cfg):
         f"use_rl={cfg.env.use_rl} | use_aero={cfg.env.use_aero} | use_noise={cfg.env.use_noise}"
     )
 
-    from env import NavigationEnv
+    from simulation.navigation_env import NavigationEnv
 
     env = NavigationEnv(cfg)
     transformed_env = TransformedEnv(env, Compose()).train()

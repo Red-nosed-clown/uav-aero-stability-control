@@ -7,7 +7,7 @@ from omni_drones.utils.torchrl import AgentSpec
 
 _MODULE_NAME = "_navrl_isaac_env_runtime"
 _MODULE_PATH = (
-    Path(__file__).resolve().parents[2]
+    Path(__file__).resolve().parents[3]
     / "third_party"
     / "OmniDrones"
     / "omni_drones"

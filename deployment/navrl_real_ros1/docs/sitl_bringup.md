@@ -128,7 +128,7 @@ If observation looks wrong:
 
 - run `rosrun navrl_real_ros1 sanity_check_obs.py`
 - inspect `ObservationDebug.state`
-- compare state order with the training definition in `src/obs_builder.py`
+- compare state order with the training definition in `src/observation/obs_builder.py`
 
 ## 9. Recommended Test Order
 

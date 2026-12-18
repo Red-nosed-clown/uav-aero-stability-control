@@ -15,7 +15,7 @@
 最重要的结论可以先压缩成 6 句话：
 
 1. 训练侧的机体物理参数是存在的，而且已经真正接入了训练环境和训练内环控制。
-2. 这些参数的主入口在 [training/cfg/drone.yaml](/home/pc/NavRL/isaac-training/training/cfg/drone.yaml)。
+2. 这些参数的主入口在 [training/cfg/drone.yaml](../../../training/cfg/drone.yaml)。
 3. 部署侧当前的 `mpc_core.py` 是一个高层双积分预览控制器，不是完整刚体动力学控制器。
 4. 所以训练侧机体物理参数与部署侧 MPC 的关系，目前主要是**间接关系**，不是自动共享同一动力学模型。
 5. 对当前项目，第一阶段更重要的是“高敏感参数对齐 + 部署侧有效残差辨识”，而不是一上来做完整机体动力学全辨识。
@@ -29,10 +29,10 @@
 
 主要位置：
 
-- [training/scripts/env.py](/home/pc/NavRL/isaac-training/training/scripts/env.py)
-- [training/scripts/batch_mpc.py](/home/pc/NavRL/isaac-training/training/scripts/batch_mpc.py)
-- [training/scripts/ppo.py](/home/pc/NavRL/isaac-training/training/scripts/ppo.py)
-- [training/cfg/drone.yaml](/home/pc/NavRL/isaac-training/training/cfg/drone.yaml)
+- [training/scripts/simulation/navigation_env.py](../../../training/scripts/simulation/navigation_env.py)
+- [training/scripts/control/batch_mpc.py](../../../training/scripts/control/batch_mpc.py)
+- [training/scripts/learning/ppo.py](../../../training/scripts/learning/ppo.py)
+- [training/cfg/drone.yaml](../../../training/cfg/drone.yaml)
 
 这一侧负责：
 
@@ -45,11 +45,11 @@
 
 主要位置：
 
-- [src/controller_node.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/controller_node.py)
-- [src/mpc_core.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/mpc_core.py)
-- [src/policy_runtime.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/policy_runtime.py)
-- [src/offboard_sender.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/offboard_sender.py)
-- [configs/deploy_real.yaml](/home/pc/NavRL/isaac-training/navrl_real_ros1/configs/deploy_real.yaml)
+- [src/controller_node.py](../src/controller_node.py)
+- [src/control/mpc_core.py](../src/control/mpc_core.py)
+- [src/policy_runtime.py](../src/policy_runtime.py)
+- [src/ros_interface/offboard_sender.py](../src/ros_interface/offboard_sender.py)
+- [configs/deploy_real.yaml](../configs/deploy_real.yaml)
 
 这一侧负责：
 
@@ -62,7 +62,7 @@
 
 ## 3. 训练侧机体物理参数在哪里
 
-当前训练侧机体参数的直接入口在 [training/cfg/drone.yaml](/home/pc/NavRL/isaac-training/training/cfg/drone.yaml)：
+当前训练侧机体参数的直接入口在 [training/cfg/drone.yaml](../../../training/cfg/drone.yaml)：
 
 ```yaml
 drone:
@@ -86,7 +86,7 @@ drone:
 
 ### 3.1 这些参数如何进入训练环境
 
-在 [training/scripts/env.py](/home/pc/NavRL/isaac-training/training/scripts/env.py) 里，`_apply_drone_param_overrides()` 会把这些值真正写进 `self.drone.params`：
+在 [training/scripts/simulation/navigation_env.py](../../../training/scripts/simulation/navigation_env.py) 里，`_apply_drone_param_overrides()` 会把这些值真正写进 `self.drone.params`：
 
 - 覆盖 `mass`
 - 覆盖 `l`
@@ -149,7 +149,7 @@ OmniDrones 默认 hummingbird 资产
 
 其中：
 
-- [training/scripts/batch_mpc.py](/home/pc/NavRL/isaac-training/training/scripts/batch_mpc.py) 接收 `mass` 和 `uav_params`
+- [training/scripts/control/batch_mpc.py](../../../training/scripts/control/batch_mpc.py) 接收 `mass` 和 `uav_params`
 - [third_party/OmniDrones/omni_drones/controllers/lee_position_controller.py](/home/pc/NavRL/isaac-training/third_party/OmniDrones/omni_drones/controllers/lee_position_controller.py) 会直接使用：
   - `mass`
   - `inertia`
@@ -161,7 +161,7 @@ OmniDrones 默认 hummingbird 资产
 
 ### 4.3 影响近壁相关观测和无量纲量
 
-在 [training/scripts/env.py](/home/pc/NavRL/isaac-training/training/scripts/env.py) 中，`arm_length` 和 `rotor_radius_m` 还会影响：
+在 [training/scripts/simulation/navigation_env.py](../../../training/scripts/simulation/navigation_env.py) 中，`arm_length` 和 `rotor_radius_m` 还会影响：
 
 - 机体到墙面的净空
 - `xi = g / R` 这类近壁无量纲量
@@ -170,7 +170,7 @@ OmniDrones 默认 hummingbird 资产
 
 ## 5. 部署侧 MPC 当前到底是什么
 
-当前部署侧的主控制器在 [src/mpc_core.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/mpc_core.py)。
+当前部署侧的主控制器在 [src/control/mpc_core.py](../src/control/mpc_core.py)。
 
 这份代码有几个关键特征：
 
@@ -187,7 +187,7 @@ control = [ax, ay, az]
 
 ### 5.2 它有 `mass` 字段，但当前并未真正进入控制计算
 
-在 [configs/deploy_real.yaml](/home/pc/NavRL/isaac-training/navrl_real_ros1/configs/deploy_real.yaml) 和 [src/mpc_core.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/mpc_core.py) 里都能看到 `mass: 1.08`。
+在 [configs/deploy_real.yaml](../configs/deploy_real.yaml) 和 [src/control/mpc_core.py](../src/control/mpc_core.py) 里都能看到 `mass: 1.08`。
 
 但就当前实现而言：
 
@@ -219,7 +219,7 @@ control = [ax, ay, az]
 
 ### 5.4 最后发给 PX4 的是什么
 
-在 [src/offboard_sender.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/offboard_sender.py) 里，最终通过 MAVROS 发送的是：
+在 [src/ros_interface/offboard_sender.py](../src/ros_interface/offboard_sender.py) 里，最终通过 MAVROS 发送的是：
 
 - `position`
 - `velocity`
@@ -407,10 +407,10 @@ control = [ax, ay, az]
 
 当前部署包里已经包含了：
 
-- [scripts/state_logger_node.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/scripts/state_logger_node.py)
-- [scripts/export_identification_csv.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/scripts/export_identification_csv.py)
-- [scripts/check_log_quality.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/scripts/check_log_quality.py)
-- [docs/data_collection.md](/home/pc/NavRL/isaac-training/navrl_real_ros1/docs/data_collection.md)
+- [scripts/state_logger_node.py](../scripts/state_logger_node.py)
+- [scripts/export_identification_csv.py](../scripts/export_identification_csv.py)
+- [scripts/check_log_quality.py](../scripts/check_log_quality.py)
+- [docs/data_collection.md](data_collection.md)
 
 也就是说，部署侧不是完全不考虑辨识，相反，它已经具备了“辨识导向的数据采集能力”。
 
@@ -455,7 +455,7 @@ control = [ax, ay, az]
 
 ### 阶段 A：先对齐训练侧骨架参数
 
-优先把训练侧 [training/cfg/drone.yaml](/home/pc/NavRL/isaac-training/training/cfg/drone.yaml) 对齐到真机：
+优先把训练侧 [training/cfg/drone.yaml](../../../training/cfg/drone.yaml) 对齐到真机：
 
 - `mass_kg`
 - `axis_distance_m`
@@ -468,7 +468,7 @@ control = [ax, ay, az]
 
 先不要急着打开 `mpc_rl`。
 
-先用 [configs/deploy_real.yaml](/home/pc/NavRL/isaac-training/navrl_real_ros1/configs/deploy_real.yaml) 调顺：
+先用 [configs/deploy_real.yaml](../configs/deploy_real.yaml) 调顺：
 
 - `preview_time`
 - `max_speed_xy / max_speed_z`

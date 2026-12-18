@@ -32,16 +32,21 @@ navrl_real_ros1/
 ├─ configs/
 ├─ launch/
 ├─ models/
-├─ scripts/
+├─ scripts/                  ROS and command-line entry points
 ├─ src/
+│  ├─ controller_node.py     Controller loop
+│  ├─ policy_runtime.py      ONNX policy inference
+│  ├─ control/              MPC, mode manager, safety and attitude setpoints
+│  ├─ observation/          Wall distance and policy observations
+│  └─ ros_interface/        ROS state input and MAVROS setpoint output
 └─ msg/
 ```
 
 ## Mapping From Training Project
 
-- `training/scripts/batch_mpc.py` -> `src/mpc_core.py`
-- `training/scripts/env.py` -> `src/obs_builder.py`, `src/wall_distance_estimator.py`, `src/controller_node.py`
-- `training/scripts/ppo.py` -> `src/policy_runtime.py`, `scripts/export_actor_onnx.py`
+- `training/scripts/control/batch_mpc.py` -> `src/control/mpc_core.py`
+- `training/scripts/simulation/navigation_env.py` -> `src/observation/obs_builder.py`, `src/observation/wall_distance_estimator.py`, `src/controller_node.py`
+- `training/scripts/learning/ppo.py` -> `src/policy_runtime.py`, `scripts/export_actor_onnx.py`
 
 For the deployment-side RL integration path, see `docs/rl_mpc_dataflow.md`.
 For a Chinese explanation of training vs deployment responsibilities, see `docs/training_to_deployment_zh.md`.

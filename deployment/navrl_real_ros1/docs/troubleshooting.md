@@ -74,9 +74,9 @@ rostopic list | grep mavros
 rostopic hz /mavros/local_position/odom
 ```
 
-If your MAVROS topic layout is different, update [topics.yaml](/home/pc/NavRL/isaac-training/navrl_real_ros1/configs/topics.yaml).
+If your MAVROS topic layout is different, update [topics.yaml](../configs/topics.yaml).
 
-For the Mid-360 real-drone setup, [real_offboard.launch](/home/pc/NavRL/isaac-training/navrl_real_ros1/launch/real_offboard.launch) now defaults to [topics_mid360.yaml](/home/pc/NavRL/isaac-training/navrl_real_ros1/configs/topics_mid360.yaml).
+For the Mid-360 real-drone setup, [real_offboard.launch](../launch/real_offboard.launch) now defaults to [topics_mid360.yaml](../configs/topics_mid360.yaml).
 
 ## Offboard Is Not Accepted
 
@@ -108,7 +108,7 @@ Likely cause:
 
 Most important check first:
 
-- [real_offboard.launch](/home/pc/NavRL/isaac-training/navrl_real_ros1/launch/real_offboard.launch) should start in `offboard_hover`
+- [real_offboard.launch](../launch/real_offboard.launch) should start in `offboard_hover`
 - `pure_mpc` and `mpc_rl` are not station-hold modes in this repo; once takeoff hold is released they will start tracking a forward reference
 
 What to inspect:
@@ -174,7 +174,7 @@ rosrun navrl_real_ros1 sanity_check_obs.py
 rostopic echo /navrl/debug/observation -n 1
 ```
 
-State ordering is defined in [obs_builder.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/obs_builder.py).
+State ordering is defined in [obs_builder.py](../src/observation/obs_builder.py).
 
 ## Mid-360 Has Pointcloud But No `/scan`
 

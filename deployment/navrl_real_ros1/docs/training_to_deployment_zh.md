@@ -18,9 +18,9 @@
 
 位置在原来的训练工程里：
 
-- [env.py](/home/pc/NavRL/isaac-training/training/scripts/env.py)
-- [ppo.py](/home/pc/NavRL/isaac-training/training/scripts/ppo.py)
-- [train.py](/home/pc/NavRL/isaac-training/training/scripts/train.py)
+- [navigation_env.py](../../../training/scripts/simulation/navigation_env.py)
+- [ppo.py](../../../training/scripts/learning/ppo.py)
+- [train.py](../../../training/scripts/train.py)
 
 这一部分负责：
 
@@ -33,9 +33,9 @@
 
 位置在这个新包里：
 
-- [policy_runtime.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/policy_runtime.py)
-- [controller_node.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/controller_node.py)
-- [mpc_core.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/mpc_core.py)
+- [policy_runtime.py](../src/policy_runtime.py)
+- [controller_node.py](../src/controller_node.py)
+- [mpc_core.py](../src/control/mpc_core.py)
 
 这一部分负责：
 
@@ -54,7 +54,7 @@
 
 从代码就能看出来。
 
-在 [policy_runtime.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/policy_runtime.py) 里，只有：
+在 [policy_runtime.py](../src/policy_runtime.py) 里，只有：
 
 - `infer()`
 - `safe_zero_action()`
@@ -89,7 +89,7 @@ RL 输出的是 7 维参数：
 6. `cost_w_emergency`
 7. `cost_w_speed`
 
-这些参数会在 [mpc_core.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/mpc_core.py) 里影响：
+这些参数会在 [mpc_core.py](../src/control/mpc_core.py) 里影响：
 
 - MPC 的 `Q/R` 权重
 - `safe_bias_y`
@@ -103,7 +103,7 @@ RL 输出的是 7 维参数：
 
 更完整的说明可以看：
 
-- [rl_mpc_dataflow.md](/home/pc/NavRL/isaac-training/navrl_real_ros1/docs/rl_mpc_dataflow.md)
+- [rl_mpc_dataflow.md](rl_mpc_dataflow.md)
 
 ## 4. 当前正确的工程流程
 
@@ -127,7 +127,7 @@ python3 training/scripts/train.py
 
 当前导出脚本是：
 
-- [export_actor_onnx.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/scripts/export_actor_onnx.py)
+- [export_actor_onnx.py](../scripts/export_actor_onnx.py)
 
 现在它已经支持当前这版 PPO actor 的真实导出逻辑：
 
@@ -163,8 +163,8 @@ python3 navrl_real_ros1/scripts/export_actor_onnx.py \
 
 部署时模型文件放在：
 
-- [actor.onnx](/home/pc/NavRL/isaac-training/navrl_real_ros1/models/actor.onnx)
-- [normalization.json](/home/pc/NavRL/isaac-training/navrl_real_ros1/models/normalization.json)
+- [actor.onnx](../models/actor.onnx)
+- [normalization.json](../models/normalization.json)
 
 其中：
 
@@ -205,7 +205,7 @@ roslaunch navrl_real_ros1 sitl_offboard.launch mode:=mpc_rl
 - 推理超时
 - 推理报错
 
-那么 [policy_runtime.py](/home/pc/NavRL/isaac-training/navrl_real_ros1/src/policy_runtime.py) 会自动回退成：
+那么 [policy_runtime.py](../src/policy_runtime.py) 会自动回退成：
 
 ```text
 cost_params = [0, 0, 0, 0, 0, 0, 0]

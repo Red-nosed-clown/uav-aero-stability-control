@@ -50,7 +50,12 @@
 ├── training/
 │   ├── cfg/                         # Isaac Sim 训练配置
 │   ├── config/                      # 数据记录 topic 配置
-│   └── scripts/                     # 气动扰动环境、PPO、MPC 和训练脚本
+│   └── scripts/
+│       ├── simulation/              # 走廊环境、近壁气动力和坐标变换
+│       ├── control/                 # 仿真批量 MPC
+│       ├── learning/                # PPO 与训练组件
+│       ├── evaluation/              # 仿真评估和飞行指标
+│       └── telemetry/               # 日志采集、导出和质量检查
 ├── deployment/
 │   └── navrl_real_ros1/             # ROS1 + MAVROS + PX4 部署包
 ├── docs/                            # real2sim、部署和工作总结文档
@@ -58,6 +63,27 @@
 ├── patches/                         # 第三方依赖的轻量补丁
 └── setup/                           # 环境安装脚本
 ```
+
+训练、评估、热重载和日志工具的命令行入口仍位于 `training/scripts/`。实机源码目录见 [ROS1 部署说明](deployment/navrl_real_ros1/README.md#layout)。
+
+## 多机协作
+
+每台机器单独克隆一份工作副本。
+
+```bash
+git clone https://github.com/Red-nosed-clown/uav-aero-stability-control.git
+cd uav-aero-stability-control
+```
+
+开始新任务前同步 `main`，再为该任务创建分支。
+
+```bash
+git switch main
+git pull --ff-only
+git switch -c update-training-docs
+```
+
+提交改动后用 `git push -u origin update-training-docs` 上传分支，在 GitHub 上发起合并请求。合并后，各工作副本切回 `main` 并运行 `git pull --ff-only`。
 
 ## 运行说明
 

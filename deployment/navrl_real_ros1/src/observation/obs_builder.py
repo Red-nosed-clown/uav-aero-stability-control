@@ -6,7 +6,7 @@ from typing import Any, Dict, Optional
 
 import numpy as np
 
-from mpc_core import compute_wall_risk
+from control.mpc_core import compute_wall_risk
 
 
 STATE_NAMES = [

@@ -6,12 +6,12 @@ import wandb
 import torch
 from omegaconf import DictConfig, OmegaConf
 from omni.isaac.kit import SimulationApp
-from ppo import PPO
+from learning.ppo import PPO
 from omni_drones.controllers import LeePositionController
 from omni_drones.utils.torchrl.transforms import VelController, ravel_composite
 from omni_drones.utils.torchrl import SyncDataCollector, EpisodeStats
 from torchrl.envs.transforms import TransformedEnv, Compose
-from utils import evaluate
+from evaluation.flight_metrics import evaluate
 from torchrl.envs.utils import ExplorationType
 
 
@@ -43,7 +43,7 @@ def main(cfg):
         )
 
     # Navigation Training Environment
-    from env import NavigationEnv
+    from simulation.navigation_env import NavigationEnv
     env = NavigationEnv(cfg)
 
     # Transformed Environment

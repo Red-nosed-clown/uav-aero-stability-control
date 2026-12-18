@@ -6,7 +6,7 @@ from tensordict.nn import TensorDictModuleBase, TensorDictSequential, TensorDict
 from einops.layers.torch import Rearrange
 from torchrl.modules import ProbabilisticActor, TanhNormal
 from torchrl.envs.transforms import CatTensors
-from utils import ValueNorm, make_mlp, GAE, make_batch, Actor
+from .ppo_components import ValueNorm, make_mlp, GAE, make_batch, Actor
 
 def resolve_action_dim(action_spec):
     try:

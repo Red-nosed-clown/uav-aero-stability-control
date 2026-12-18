@@ -13,7 +13,7 @@ SRC_DIR = os.path.join(PACKAGE_ROOT, "src")
 if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
-from mpc_core import MPCConfig, MPCController
+from control.mpc_core import MPCConfig, MPCController
 from policy_runtime import PolicyRuntime, PolicyRuntimeConfig
 
 
