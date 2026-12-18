@@ -742,7 +742,8 @@ class NavigationEnv(IsaacEnv):
         chi_signed = (crosswind_velocity / tip_speed).clamp(-self.aero_chi_clip, self.aero_chi_clip)
         chi = chi_signed.abs()
 
-        mu_wall_y = self.aero_force_envelope_gain * (phi_right - phi_left)
+        # Left wall is at +y and right wall is at -y; positive gain models wall suction toward the nearer wall.
+        mu_wall_y = self.aero_force_envelope_gain * (phi_left - phi_right)
         mu_crosswind_y = self.aero_crosswind_envelope_gain * chi_signed * (
             1.0 + self.aero_crosswind_wall_coupling * wall_intensity
         )
