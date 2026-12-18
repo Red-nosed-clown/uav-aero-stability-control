@@ -60,11 +60,14 @@
 │   └── navrl_real_ros1/             # ROS1 + MAVROS + PX4 部署包
 ├── docs/                            # real2sim、部署和工作总结文档
 ├── experiments/                     # 四组 baseline 对比结果
+├── SC-MPC/                          # 独立的 ROS1 吸力补偿 MPC 项目
 ├── patches/                         # 第三方依赖的轻量补丁
 └── setup/                           # 环境安装脚本
 ```
 
 训练、评估、热重载和日志工具的命令行入口仍位于 `training/scripts/`。实机源码目录见 [ROS1 部署说明](deployment/navrl_real_ros1/README.md#layout)。
+
+[SC-MPC](SC-MPC/README.md) 来自 [RoboticsPolyu/SC-MPC](https://github.com/RoboticsPolyu/SC-MPC)，导入版本为 [`b548076`](https://github.com/RoboticsPolyu/SC-MPC/commit/b548076b492b500180a8024a48dd0a09866e33fc)。该目录保留上游源码和构建说明。
 
 ## 多机协作
 
@@ -124,3 +127,5 @@ patches/third_party_uav_overrides.patch
 ## License
 
 本项目基于原 NavRL 工程整理，保留原 MIT License。
+
+`SC-MPC/` 按上游的 [GNU GPL 第 3 版许可证](SC-MPC/LICENSE) 分发。
