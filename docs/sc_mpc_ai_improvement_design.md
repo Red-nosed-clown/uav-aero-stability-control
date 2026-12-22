@@ -1,8 +1,211 @@
-# 基于实时雷达与 AI 混合补偿的 SC-MPC 改进技术方案
+# 单墙近壁飞行的强化学习增强 SC-MPC 设计
 
-**实机观测约束**。机载传感器为 IMU 和 Livox MID360。拟训练的近壁补偿策略只读取这两路测量及其因果处理结果，字段顺序见第 3.5.1 节。SC-MPC 另需状态估计和轨迹参考。下文为设计方案，当前仓库的 14 维策略仍使用里程计和参考轨迹。
+**首轮研究问题**　在同一条参考轨迹、同一组控制权重和安全约束下，利用近期飞行响应修正 SC-MPC 的法向扰动预测，能否同时降低预测误差和近壁跟踪误差？
 
-## 1. 背景与改进目标
+单墙实验已将基于 8 帧历史的单维残差接入动力学因子。[仓库首页](../README.md)提供复现命令和结果。下文的 15 维机载观测仍在设计中。走廊训练沿用原有 14 维状态、7 维动作的策略接口。文末第 1～7 节保留早期多墙混合方案，供后续比较。
+
+## 第一阶段：跟踪一面竖直墙
+
+整段试验跟踪同一面静止竖直平墙，覆盖靠近、沿墙平移、离墙和偏航。墙面可在任意水平方向。法向统一从机体质心指向墙面，无需左右墙标签。
+
+```mermaid
+flowchart TD
+    O[当前与历史观测] --> P[强化学习策略]
+    P --> R[有符号法向残差力]
+    G[墙面几何与预测位置] --> S[SC-MPC 标称吸力模型]
+    S --> F[标称法向力]
+    F --> D[合成气动扰动预测]
+    R --> D
+    D --> E[增强预测动力学]
+    E --> M[MPC 优化]
+    C[参考轨迹与安全约束] --> M
+    M --> U[底层控制器]
+```
+
+### 单维输出如何进入预测
+
+令 $\mathbf n_W$ 为世界系指墙单位法向，$d_t$ 为当前质心到平面的距离，$\mathbf p_t$ 为同一时刻的质心位置。对预测步 $i$，用候选位置更新墙距。将原 SC-MPC 的分段线性函数写成距离形式，得到标称法向加速度 $a_s$ 和等效力 $F_s$。
+
+$$
+d_{i|t}=d_t-\mathbf n_W^\top(\mathbf p_{i|t}-\mathbf p_t),\qquad
+a_s(d)=\operatorname{clip}\big(k(d_{\mathrm{on}}-d),0,a_{\max}\big),\qquad
+F_s(d)=m a_s(d).
+$$
+
+策略每个控制周期读取一次历史 $\mathcal H_t=(\mathbf o_{t-H+1},\ldots,\mathbf o_t)$，输出一个有界标量 $a_t\in[-1,1]$。取 $\Delta\hat F_t=F_{\max}a_t$，单位为 N。$F_{\max}$ 依据标定和独立验证数据确定。本次求解内固定该残差和世界系法向，每个预测步重新计算标称力。下一周期收到新观测后再更新残差。
+
+$$
+\dot{\mathbf x}_{i|t}
+=f_0(\mathbf x_{i|t},\mathbf u_{i|t})
++\underbrace{B_v\,\mathbf n_W F_s(d_{i|t})/m}_{g_s(\mathbf x_{i|t};\boldsymbol\theta_0)}
++\underbrace{B_v\,\mathbf n_W\Delta\hat F_t/m}_{g_{\mathrm{RL}}(\mathcal H_t)} .
+$$
+
+$B_v$ 将三维加速度放入世界系线速度导数对应的行，其余行补零。正残差表示标称模型低估了向墙的扰动，负残差表示向墙扰动减弱，合力还可因横风反向。例如标称吸力为 0.30 N，残差为 +0.10 N，MPC 按向墙 0.40 N 预测。保持定点时，控制器需要产生反向分量来抵消它。底层只接收 MPC 求得的推力和角速度，不再叠加同一份补偿。首轮固定参考、速度要求、代价权重和安全约束，策略仅修正法向动力学。
+
+### 源码基线与单位
+
+- `SC-MPC/GTSAMIntegration/factors.cpp:93–109` 的 `DynamicsFactorTGyro::evaluateError` 将吸力限制在 $[0,1.5]$，沿世界系 $+Y$ 加入速度预测。墙位于 $y=D$ 且无人机在 $y<D$ 时，$d=D-y$，原式 $k(y-D+D_1)$ 等于 $k(D_1-d)$。首轮沿用这一曲线，以实测平面替代固定墙坐标。
+- 源码注释将斜率写作 N/m，速度误差括号内的 `F_w_suction3 * dt_` 却按加速度积分。复现原数值时将该项视作有效加速度，$a_{\max}=1.5\ \mathrm{m/s^2}$。若标定数据给的是力，须把斜率和上限一起按质量转换，避免重复除以质量。基线和增强组使用相同离散化与雅可比实现，先验证零残差可复现基线，再检查线性段的位置导数。
+- `SC-MPC/GTSAMIntegration/JPCM.cpp:220,334` 将 `rotor_drag` 三个参数取负传给因子。`SC-MPC/launch/run_ctrl.launch:11,18` 使用 `/vicon/odom` 并加载 `config/ctrl_param_fpv_JPCM.yaml`。该文件第 75～77 行三个值均为零，若无额外覆盖，吸力项恒为零。实验前需核对运行参数，以固定的非零标定值建立 SC-MPC 基线，并记录远处为零、近处为正的预测曲线。
+
+### 先在 CPU 上验证单墙闭环
+
+`SC-MPC/launch/run_ctrl_mpc_vicon.launch` 使用另一套配置 `SC-MPC/config/ctrl_param_fpv_MPC_vicon.yaml`。它选择 MPC 模式，质量为 0.979 kg，预测 20 步，每步 0.01 s。取负后得到 $k=10$、$D=2.23$ m、$D_1=0.33$ m。质心距离墙面 0.30 m 时，速度方程中的向墙加速度为 0.30 m/s²。仿真参考与吸力共用同一墙坐标。
+
+在完整工作区的 `isaac-training/training` 或独立仓库的 `training` 目录运行，依赖 NumPy、SciPy 和 PyYAML。脚本只在 CPU 上运行，不需要 ROS、Isaac Sim、PPO 权重或传感器。
+
+```bash
+python scripts/evaluation/sc_mpc_single_wall.py --csv /tmp/sc_mpc_20.csv
+python scripts/evaluation/sc_mpc_single_wall.py --horizon 60 --csv /tmp/sc_mpc_60.csv
+```
+
+每次比较三组。第一组关闭环境与预测吸力，第二组只开启环境吸力，第三组同时开启两者。质心参考墙距从 0.50 m 平滑减至 0.24 m，保持 1 s 后返回。`--gain` 只缩放环境吸力，可用来测试模型失配。`--margin` 默认取训练环境的 0.17 m 质心墙距终止阈值，仅作评估，不进入优化，也不代表桨尖净空。
+
+| 预测步数 | 无吸力 MPC | 有吸力 MPC | 有吸力 SC-MPC |
+| --- | --- | --- | --- |
+| 20（原配置） | 2.63 s 触及阈值 | 2.51 s 触及阈值 | 2.52 s 触及阈值 |
+| 60（单独对照） | 完成，横向 RMSE 6.88 mm | 2.32 s 触及阈值 | 完成，横向 RMSE 10.11 mm，最小质心墙距 0.2261 m |
+
+**复现范围**　该示例保留 y、z、滚转自由度，使用原配置的跟踪、动力学及控制增量权重，按 `factors.cpp` 分开构造位置和速度残差。使用理想状态、未来参考序列、理想推力与角速度执行器、欧氏跟踪误差和 SciPy 稀疏最小二乘。在线性区显式包含吸力对位置的导数。结果只反映该平面模型和测试轨迹。20 步无吸力组也提前终止，需先核对基础跟踪。60 步仅用于观察时域敏感性，未修改原配置。
+
+**接入原版控制器**　先在相同初态、参考序列和采样周期下比较 `SC-MPC/GTSAMIntegration/JPCM.cpp` 中单点 `buildFactorGraph` 的首个控制量 `U(0)`，再将总推力和机体系角速度接入仿真内环。Isaac 侧先用真值里程计和单面墙，施加一次世界系外力 $m a_s(d)$，关闭旧双墙扰动、横风和噪声。确保质量、墙坐标与参考时序一致。关闭 RL 只会调用现有 `BatchIPC_MPC`，无法单独完成这一步。确认原版无吸力跟踪和有吸力对照后，再引入状态估计、模型失配和学习残差。
+
+### 按论文图 6 和图 10(c) 重建轨迹
+
+在 `isaac-training/training` 或独立仓库的 `training` 目录中运行。依赖 NumPy、SciPy 和 Matplotlib。此入口独立于上面的平面实验。
+
+```bash
+python scripts/evaluation/sc_mpc_paper.py --trajectory circle
+python scripts/evaluation/sc_mpc_paper.py --trajectory vertical
+```
+
+- **仿真圆轨迹**　`wall-inspect.pdf` 第 13～15 页的 4.1.1 节及图 6 描述沿墙画圆。由坐标轴估读，圆心约为原点，半径约 0.50 m，参考平面为 Y=0，墙面约在 Y=0.05 m。用局部坐标 $p(t)=(R\cos(2\pi t/T),0,R\sin(2\pi t/T))$。论文未给周期、起相和初速度，本例取 8 s 一圈，从 +X 端以切向速度开始。可用 `--period`、`--radius` 和 `--gap` 调整。Z 为相对高度，接入有地面的仿真时应整体抬高圆心。
+- **仿真条件**　图 6 的普通 MPC 分别使用 1、4、10 N/m 的环境吸力增益，SC-MPC 使用 10 N/m。表 I 最后一行写成 1 cm，与 4.1.1 节和图 6 图注冲突，统一取后两处给出的 10 cm。将文中噪声数值解释为推力标准差 0.2 N 和三轴角速度各 0.2 rad/s，各组共享同一组随机数。用 `--noise 0` 关闭噪声，`--seed` 更换种子。
+- **实飞巡检轨迹近似**　第 16～18 页的 4.4 节描述固定 X、Y 上下巡检。图 10(c) 为实测位置，未提供指令序列。按图估读 X=0.44 m、Y=1.00 m、墙面 Y=1.10 m，取约 150 s 的高度关键点，做保形分段三次插值。采用 4.4 节的 4.1 N/m、0.132 m，默认不加噪声。此模式只模拟巡检路径，不能用于复核实飞表 II。
+- **输出与验证**　`logs/paper_circle` 和 `logs/paper_vertical` 中的 `reference.csv` 含位置、速度和加速度，`tracking.csv` 含逐步跟踪、等效间隙、步初吸力、指令及加噪后输入。`tracking.png` 展示投影和法向误差，圆轨迹还输出 `trajectory_3d.png`。用 `--out` 指定其他目录。默认 100 Hz、20 步预测、种子 0 时，圆轨迹四组 Y 方向 RMSE 依次为 0.188、0.771、2.438、0.040 cm。
+- **适用范围**　按式 (6) 在单个等效点计算吸力，沿 +Y 施加一次。图上墙距只作局部等效间隙，不代表真实质心或桨尖净空。未重建式 (10) 的四个涵道位置。机体质量取 1 kg，采用三维刚体推力和角速度运动学，控制器在参考附近线性化，按有限时域二次代价递推反馈增益并在执行前限幅。补偿组将吸力纳入参考推力及预测位置导数。权重为示例取值，未运行原始 GTSAM 或 Isaac Sim，不将本例数值等同于论文报告结果。
+
+### Isaac Sim 中的图 6 闭环实验
+
+本机用 NavRL 和 Isaac Sim 2023.1.0 验证。脚本独立运行，不改变 PPO、双墙训练环境和原版 C++ 程序。完整工作区进入 `isaac-training/training`，独立仓库进入 `training`。本机可在新终端运行以下命令。
+
+```bash
+export ISAACSIM_PATH="$HOME/isaac-sim"
+conda activate NavRL
+# 在独立仓库根目录运行，完整工作区则进入 isaac-training/training
+cd training
+export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$ISAACSIM_PATH/kit/testlibs"
+LD_PRELOAD="$ISAACSIM_PATH/kit/libcarb.so" python -B -u scripts/evaluation/sc_mpc_isaac.py
+```
+
+默认无界面，使用 PhysX CPU 刚体求解器。可追加 `--gui` 打开视窗。`--period` 单位为秒，`--gap` 为水平姿态下的参考外缘净空，单位为米。`--horizon`、`--noise`、`--seed` 沿用三维实验设置。每次运行覆盖指定结果目录下的同名文件，可用 `--out` 保存独立结果。
+
+**闭环流程**　`scripts/evaluation/sc_mpc_isaac.py` 创建单墙、地面和带四个圆柱涵道碰撞体的 1 kg 刚体。参考圆位于 X–Z 平面，圆心高度 1.2 m，半径 0.5 m，8 s 一圈。图上约 5 cm 的间距解释为水平机体外缘净空。按约 32 cm 外宽建模，墙面在 Y=0.21 m，参考质心在 Y=0。每个 0.01 s 周期读取 PhysX 位姿和速度，使用 `sc_mpc_paper.py` 的线性时变 MPC 计算总推力和角速度。角速度内环时间常数取 0.025 s，单旋翼推力限制为 0～6.75 N，惯量和旋翼参数为仿真假设。施加混控后的合力、力矩与一次向墙吸力，由 PhysX 推进状态。每组仅初始化一次位姿、速度，复用相同的噪声序列。
+
+**气动力和净空**　环境依据实际姿态求最近涵道外缘到墙的距离，按式 (6) 在质心施加等效法向力。补偿组按水平机体宽度估算预测间隙并修正参考推力和预测动力学。控制器读取仿真真值，未使用 MID360、PPO、原版 GTSAM 或逐个涵道测得的气动参数。结果只用于验证这一简化模型下的趋势。净空非正或接触力超过 0.0001 N 即结束该组，不对截断轨迹报告全程 RMSE。
+
+| 控制器 | 环境增益（N/m） | Y 方向 RMSE（cm） | 最小外缘净空（cm） | 回放帧段 |
+| --- | ---: | ---: | ---: | --- |
+| MPC | 1 | 0.191 | 4.610 | 0～800 |
+| MPC | 4 | 0.783 | 3.974 | 801～1601 |
+| MPC | 10 | 2.500 | 2.057 | 1602～2402 |
+| SC-MPC 简化版 | 10 | 0.055 | 4.697 | 2403～3203 |
+
+默认种子 0、预测 20 步、推力及三轴角速度噪声标准差分别为 0.2 N 和 0.2 rad/s。四组均完成 800 步，无接触力。追加 `--gap 0.01 --out logs/isaac_paper_contact` 可复测小间隙。该测试中 MPC 增益 4 组在第 37 步测得接触力，增益 10 组在第 15 步净空非正，补偿组完成全程。仅为单次仿真。
+
+**查看结果**　在 Isaac Sim 中打开 `logs/isaac_paper_circle/replay.usda`，播放时间轴即可依次查看四组实测位姿，每段开头会回到相同初态。`scene.usda` 保存动力学场景与轨迹线，闭环控制需要运行脚本。`tracking.png`、`summary.json` 给出对照图和指标，`tracking.csv` 记录步末状态、净空、接触力和本步指令，`reference.csv`、`noise.csv` 保存参考和共用噪声。以上文件本地生成。
+
+**运行环境**　本机旧版 Kit 在卸载插件后执行 Python 垃圾回收可能崩溃。独立脚本在 `app.close()` 完成后刷新输出并退出，异常时保留非零状态。已验证无界面运行和回放文件读回，本机退出日志仍有 Vulkan 资源释放提示。
+
+### 原版 GTSAM 单点控制器与单维预测残差
+
+本实验另有独立入口 `scripts/evaluation/sc_mpc_native.py`。保留上一节的 Isaac 单墙场景、内环、外缘净空和噪声约定。运行时每周期单独求解一张因子图，取首个控制量执行。本节结果与上一节预计算线性反馈增益的结果应分开报告。
+
+#### 原版代码和仿真接口的边界
+
+- `native_scmpc/build.py` 从 `SC-MPC/GTSAMIntegration/JPCM.cpp` 提取单点 `buildJPCMFG::buildFactorGraph` 原函数，编译 `factors.cpp` 和 `factors.h`。从 `SC-MPC/src/controller.cpp` 的 MPC 分支读取 LM 参数，按 `ctrl_param_fpv_MPC_vicon.yaml` 生成权重、首步软限幅和控制增量设置。编译副本跳过未用的融合定位头文件和高频打印，启用 Eigen 零初始化以避免读取未赋值的临时矩阵。原仓库因子、吸力截断、离散化和解析雅可比保持不变。
+- `native_scmpc/solver.cpp` 通过独立进程隔离 Kit 与 GTSAM 4.0.3。用仿真真值替代里程计，每周期显式给出未来 N 个参考位置、速度和水平姿态。没有运行 ROS 参考缓冲、定位融合、PX4 油门映射和实机执行层。这里验证的是公开代码中的求解核心接入图 6 重建场景的表现。
+- `--profile vicon` 读取原 MPC 配置，质量 0.979 kg，增益 10，原坐标系墙面 Y=2.23 m，质心起效距离 0.33 m。求解器输入与场景用同一平移量对齐。`--profile paper` 使用 1 kg、图 6 的 0.10 m 外缘阈值，按水平外宽折算成 0.26 m 质心阈值。两者均保留原版速度因子中将截断值按加速度积分的方式。环境乘质量后施加等效力，按姿态更新实际净空。`--scales` 仅改变环境吸力增益，策略与控制器均无法读取该倍率。
+- 普通 MPC 将吸力增益置零。原版 SC-MPC 保留标称吸力。两种残差组使用相同的标称参数，在每步动力学因子中将速度终点替换为 `v_j - [0, ΔF·dt/m, 0]`，在单次求解内固定 ΔF。执行器端没有再次补偿。24 组零残差对照的首步控制量和下一步速度通过绝对容差 1e-10 的一致性检查。
+- 从上一拍速度差、重力及姿态合成带噪 IMU 比力，使用仿真姿态与已知墙面生成机体系指墙法向。把横向比力投影到法向并扣除名义吸力，保留最近 8 帧。未满 8 帧输出零。均值组直接取历史均值。PPO 组用 8→24→1 网络输出 ±0.75 N 以内的残差。相同输入供两组使用。环境力真值只用于独立评估。此处还未接入真实 MID360 或完整 15 维观测。
+- `native_scmpc/residual.py` 在低阶法向响应模拟器中随机化强度、范围、滞后、横风和噪声，使用单步预测误差奖励训练 PPO。训练使用种子 19，Isaac 评估使用固定策略，不在 Isaac 中更新参数。没有按整圈跟踪奖励做端到端训练。
+
+#### 构建与重跑
+
+首次构建需 Git、G++、系统 CMake、Ninja、Boost、Eigen3 和 PyYAML。`install_gtsam.sh` 下载固定版本源码，仅安装到当前训练目录的 `logs/gtsam403`。已安装可跳过。以下命令在上一节的 NavRL 环境、同一训练目录运行。
+
+```bash
+bash scripts/evaluation/native_scmpc/install_gtsam.sh
+python -B scripts/evaluation/native_scmpc/build.py
+python -B scripts/evaluation/native_scmpc/residual.py
+(cd scripts/evaluation && python -B -m native_scmpc.check)
+LD_PRELOAD="$ISAACSIM_PATH/kit/libcarb.so" python -B -u scripts/evaluation/sc_mpc_native.py --profile vicon --horizons 20 --scales 1 1.3 --seeds 0 1 2
+LD_PRELOAD="$ISAACSIM_PATH/kit/libcarb.so" python -B -u scripts/evaluation/sc_mpc_native.py --profile paper --horizons 20 60 --scales 1 1.3 0.7 --seeds 0 1 2
+(cd scripts/evaluation && python -B -m native_scmpc.summarize && python -B -m native_scmpc.replay)
+```
+
+`logs/native_scmpc` 保存求解器及 actor.npz。`logs/isaac_native` 下每种条件独立保存逐步记录、误差图和统计，首个种子另存回放。`comparison.csv` 汇总所有条件。仅全部种子完成才报告平均整圈误差。`common_*` 列比较各自闭环的共同时间长度，`force_replay.csv` 则在相同飞行记录上逐帧比较力预测，回放时还校验残差与在线输出一致。
+
+#### 2026-12-21 实测结果
+
+96 回合共 22064 个物理步，三组随机种子共用同一组初值和扰动生成规则。半径 0.5 m、8 秒一圈、初始外缘净空 5 cm。原配置 20 步下，Vicon 参数组和图 6 参数组的所有测试都提前终止。标称强度下原 SC-MPC 的平均终止时刻分别约为 0.28 s 和 0.43 s。仅加入残差未解决这个问题。
+
+下表是**单独延长到 60 步**的图 6 参数对照。表中数字为三次整圈 Y 方向 RMSE 的均值，单位 cm。普通 MPC 在三种强度下均为 0/3 完成。
+
+| 环境吸力倍率 | SC-MPC | 加历史均值 | 加 PPO |
+| --- | ---: | ---: | ---: |
+| 0.7 | 1.284 | **0.692** | 0.782 |
+| 1.0 | 1.274 | 1.029 | **1.014** |
+| 1.3 | 0/3 完成 | 1.451 | **1.267** |
+
+固定同一批均值组与 PPO 组轨迹回放，每种倍率 4800 个样本。三种倍率下，历史均值的法向力预测 RMSE 依次为 0.0185、0.0110、0.0193 N，PPO 依次为 0.0234、0.0184、0.0273 N。增强吸力时，两种残差都提高了完成率，PPO 的跟踪误差较小。历史均值的力预测误差在三种条件下都较小。当前证据支持继续研究残差修正，尚不能据此声称 PPO 的扰动辨识更准确。
+
+### 当前观测与历史
+
+机载传感器限于 IMU 和 MID360。若已接入激光惯性里程计（LIO），拟用 `single_wall_15d`，输入形状为 `[B,H,15]`，按时间从旧到新排列。里程计由点云与 IMU 融合估计。飞控 IMU、雷达和里程计输出均按标定外参和消息坐标系对齐，机体系采用前、左、上（FLU）。
+
+| 索引（从 0 开始） | 维数 | 字段 | 来源与含义 |
+| --- | ---: | --- | --- |
+| `[0:3]` | 3 | `fx, fy, fz` | IMU 比力，m/s²，水平静止时约为 (0, 0, 9.81) |
+| `[3:6]` | 3 | `wx, wy, wz` | IMU 角速度，rad/s |
+| `[6:9]` | 3 | `vx, vy, vz` | LIO 线速度转到机体系，m/s |
+| `[9:11]` | 2 | `roll, pitch` | LIO 姿态相对水平面的滚转和俯仰，rad |
+| `[11:12]` | 1 | `d` | 点云拟合的质心到墙面垂距，m |
+| `[12:15]` | 3 | `nx, ny, nz` | 指向墙面的机体系单位法向 $\mathbf n_B$ |
+
+比力、角速度和线速度共用三根坐标轴，分别描述受力响应、转动和移动。静止平墙满足 $\dot d=-\mathbf n_B^\top\mathbf v_B$，故 15 维方案省去独立的墙距变化率。时间戳用于同步、差分和超时检查。每次只用当时已到达的数据，按固定周期采样，记录实际延迟。比较 $H=1$ 与多帧窗口，窗口时长按实测滞后选取。
+
+**保留 12 维消融组**　`single_wall_12d` 的策略不读取里程计，依次使用比力 3、角速度 3、墙距 1、机体系法向 3、墙距变化率 1、变化率有效位 1。首帧或无法差分时末两项为 `[0,0]`。例如左墙距离在 0.1 s 内从 0.25 m 减到 0.20 m，末六项为 `[0.20,0,1,0,-0.50,1]`。两组 MPC 都需要有效位姿与速度。两种策略独立训练，运行中不互换输入。
+
+### 如何得到单墙观测
+
+1. 用标定外参将点云变换到以机体质心为原点的 FLU 坐标系，按点时间和陀螺积分校正旋转。剔除机体回波和无效点。利用 IMU 初始化的重力方向排除地面、顶面，机动期间用陀螺跟踪方向，避免直接将瞬时比力当作重力。
+2. 在可见点云中拟合平面 $A x+B y+C z+D=0$。令 $\mathbf c=(A,B,C)^T$，则 $d=|D|/\|\mathbf c\|$，$\mathbf n_B=-\operatorname{sign}(D)\mathbf c/\|\mathbf c\|$。仅接受覆盖范围、内点数、拟合误差和距离合格的墙面。初次选择最近的可信墙面，其后优先关联原平面。若多个候选无法区分，则标记跟踪失效。
+3. 用陀螺积分将上一帧法向转到当前机体系，核对法向夹角和距离连续性。只有同一墙面两帧的采样时间差有效时才计算 $\dot d=(d_j-d_{j-1})/(t_j-t_{j-1})$。重复推理沿用最近一次有效测量，重复点云不产生新的差分。失去关联后清空差分历史。
+4. 由同一时刻姿态将 $\mathbf n_B$ 转到世界系，投影至水平面并归一化得到 $\mathbf n_W$。墙面丢失、超时、换墙或时间回跳时清空历史，停用失效平面的预测，触发独立的安全处理。墙面有效但历史不足或策略异常时令 $\Delta\hat F_t=0$，保留标称模型。定位失效交由飞控失效逻辑处理。
+
+### 训练与对比实验
+
+1. **分开训练环境与预测模型**　仅在仿真环境随机化吸力强度、作用范围、气动滞后和横风。可用 $\tau\dot F_{\mathrm{wall}}=F_{\mathrm{ss}}(d;k_e,d_e)-F_{\mathrm{wall}}$ 模拟滞后，横风另加在环境侧。控制器始终使用固定的 $\boldsymbol\theta_0$。随机化范围依据飞行记录或台架数据选取，留出未见参数组合。策略仅接收模拟传感器及其因果估计，禁止读取真实气动力、随机参数和未来状态。
+2. **区分跟踪收益和预测收益**　PPO 奖励考虑跟踪误差、净空违规、控制变化及残差幅度与变化率。用同一段记录的初始状态和实际控制序列做开环回放，在每个起点冻结当时估计，比较一步和多步法向速度、墙距预测误差。闭环另报法向跟踪 RMSE、最小桨尖净空、碰撞率、完成时间和控制代价。仅凭跟踪改善无法证明辨识出了真实吸力，标量残差还可能吸收横风法向分量和状态估计误差。
+3. **对照与消融**　同一扰动环境下比较无气动先验的 MPC、固定气动先验的 SC-MPC、SC-MPC 加单帧残差、SC-MPC 加历史残差。用相同轨迹、初始条件和随机种子复测已有 PPO 控制残差与 MPC 参数自适应方案，单列其可调参数。再分别关闭各类随机化，并比较 12 维和 15 维观测。历史日志只作参考。
+4. **实机前检查**　验证靠近时 $\dot d<0$、沿墙时 $\dot d\approx0$、离墙时 $\dot d>0$。定点偏航应只改变机体系法向，墙距和世界系法向应稳定。回放短时遮挡、延迟和恢复过程，确认旧残差已清空。用不同质量核对力与加速度换算，用正负残差核对预测方向。
+
+### 论文各阶段的验证目标
+
+| 研究阶段 | 要验证的问题 |
+| --- | --- |
+| 近壁气动建模 | 吸力如何随墙距和飞行状态变化，滞后有多大？ |
+| 气动感知 SC-MPC | 固定先验能否改善预测和跟踪？ |
+| 强化学习增强 SC-MPC | 在未见过的扰动组合下，历史信息能否进一步降低预测误差？ |
+| 规划与控制集成 | 调整轨迹与速度后，跟踪精度、完成时间和最小净空如何变化？ |
+
+---
+
+> **早期扩展方案**　以下第 1～7 节讨论双墙、平滑先验和混合动作。其接口与改造清单独立于上面的单墙实验。
+
+## 1. 后续扩展方案的背景与改进目标
 
 ### 1.1 原版 `SC-MPC` 方案剖析与核心痛点
 
@@ -15,10 +218,10 @@
    $$F_{y,\text{suction}} = \mathrm{clip}\big(k(y - D + D_1),\ 0,\ 1.5\big)$$
    参数 $(-k, -D, -D_1)$ 借用 `rotor_drag` 配置传入。该写法强依赖外部动捕给定固定墙面坐标 $D$，无法推广到未知环境、任意朝向斜墙、双侧窄走廊或弯道场景。
 2. **硬截断分段线性模型失真且破坏优化平滑性**：
-   - 分段线性模型在 $0$ 和 $1.5\text{ N}$ 处存在 $C^0$ 不可导折点，无法刻画真实近壁吸力随净空减小而急剧非线性爬升的特性；
+   - 分段线性模型在 $0$ 和 $1.5$ 处存在 $C^0$ 不可导折点，无法刻画真实近壁吸力随净空减小而急剧非线性爬升的特性；
    - 只建模了单一轴向稳态均值力，忽略了近壁附加滚转力矩 $M_x$、垂向耦合 $F_z$、旋翼转速/横流耦合 $\chi$ 以及非定常湍流脉动；
    - **源码缺陷 1（缺失位姿雅可比）**：`vel_err` 依赖位置变量 `p_w_mi`，但 `H1`（对 `pos_i` 的 $9\times 6$ 雅可比）完全漏掉了 $\partial \mathbf{F}_{\text{suction}} / \partial \mathbf{p}_i$，导致 GTSAM `LevenbergMarquardtOptimizer` 在近壁梯度剧变区的线性化方向失准；
-   - **源码缺陷 2（质量量纲耦合错误）**：原代码第 109 行写为 `mass_ * r_w_mi.unrotate(vel_j - vel_i + gI_ * dt_ - F_w_suction3 * dt_)`，导致吸力被额外乘以 `mass_`（仅在 $m \approx 1\text{ kg}$ 时近似掩盖，偏离 $1\text{ kg}$ 时动力学比例失真）。
+   - **单位核对**　原实现按加速度积分近壁项。采用以 N 为单位的外力模型时，应先核对辨识参数单位，再按统一的质量约定写入因子。
 3. **依赖离线/特定工况 LM 参数辨识，泛化能力弱**：
    原方案依赖实验数据用 Levenberg-Marquardt（LM）离线拟合 $(k, D_1)$。一旦机身质量、桨叶转速、飞行速度、墙面材质/几何（单墙变双墙）或背景横流变化，固定辨识参数即发生模型失配，留下显著未建模残差。
 4. **因子图控制代价全程静态**：
@@ -127,7 +330,7 @@ flowchart LR
 将名义先验吸力 $\hat{\mathbf{F}}_{\text{prior}}(\mathbf{p}_i)$ 与 AI 输出的世界系残差外力 $\Delta \hat{\mathbf{F}}_{\text{AI},i} = \gamma^i \mathbf{R}_{WB}(t_{\text{AI}}) \Delta \hat{\mathbf{F}}_{\text{AI}}^{\mathcal{B}}$（衰减因子 $\gamma \in (0.9, 1.0]$ 防止长时域过度外推）合并为总外力：
 $$\hat{\mathbf{F}}_{\text{total}}(\mathbf{p}_i) = \hat{\mathbf{F}}_{\text{prior}}(\mathbf{p}_i) + \Delta \hat{\mathbf{F}}_{\text{AI},i}$$
 
-修正原 `factors.cpp` 中的质量量纲错误后，9 维动力学因子误差 $\mathbf{e} = [\mathbf{e}_p^T,\ \mathbf{e}_r^T,\ \mathbf{e}_v^T]^T$ 为：
+按外力单位统一动力学表达后，9 维动力学因子误差 $\mathbf{e} = [\mathbf{e}_p^T,\ \mathbf{e}_r^T,\ \mathbf{e}_v^T]^T$ 为：
 
 $$\mathbf{e}_p = m \mathbf{R}_i^T \!\left(\mathbf{p}_j - \mathbf{p}_i - \mathbf{v}_i \Delta t + \frac{1}{2}\mathbf{g}\Delta t^2 - \frac{1}{2m}\hat{\mathbf{F}}_{\text{total}}(\mathbf{p}_i)\Delta t^2\right) - \frac{1}{2} \begin{bmatrix}0\\0\\T_i\end{bmatrix} \Delta t^2$$
 
@@ -144,7 +347,7 @@ $$\mathbf{e}_v = m \mathbf{R}_i^T \!\left(\mathbf{v}_j - \mathbf{v}_i + \mathbf{
 
 ### 3.5 AI 隐式残差感知与 10 维混合动作设计
 
-#### 3.5.1 仅用 IMU 与 MID360 构造实机观测
+#### 3.5.1 后续双墙扩展的 22 维观测
 
 **输入边界**
 
@@ -245,7 +448,7 @@ Actor 网络输出 $\mathbf{a} \in [-1, 1]^{10}$，拆分为**物理残差补偿
 | 文件路径 | 改造内容 |
 | --- | --- |
 | `SC-MPC/include/AeroAdaptationData.h`（新增） | 定义传入控制器的实时近壁与 AI 混合数据包结构体：<br/>- 活跃墙面数 $K \le 2$、测量时刻参考位置 $\mathbf{p}_0$、各墙面距离 $d_{k,0}$ 与世界系法向 $\mathbf{n}_k$；<br/>- AI 残差外力世界系向量 $\Delta \hat{\mathbf{F}}_{\text{AI}}$；<br/>- 因子图协方差缩放系数 $(s_{q,\text{lat}}, s_{q,\text{vel}}, s_{r,u})$、三维安全参考偏置 $\Delta \mathbf{p}_{\text{safe}}$、速度缩放 `speed_scale`；<br/>- 时间戳与超时安全回退逻辑。 |
-| `SC-MPC/GTSAMIntegration/factors.h` & `factors.cpp` | 1. 在 `DynamicsFactorTGyro` 中新增接受平滑气动先验配置 + 墙面几何 $(d_{k,0}, \mathbf{n}_k, \mathbf{p}_0)$ + AI 残差外力 $\Delta \hat{\mathbf{F}}_{\text{AI}}$ 的构造函数重载（保留旧构造函数兼容原版 baseline 对比）；<br/>2. 用无量纲 $C^1$ smoothstep 先验替代 `clip(k*(y - D + D1), 0, 1.5)`，去掉调试 `printf`（避免 100 Hz 串口/终端 I/O 卡顿！）；<br/>3. **修复 `mass_` 重复相乘 bug**，并在 `pos_err` 与 `vel_err` 中补齐 $\mathbf{J}_{F,\mathbf{p}}(\mathbf{p}_i)$ 对 `H1` 的解析雅可比。 |
+| `SC-MPC/GTSAMIntegration/factors.h` & `factors.cpp` | 1. 在 `DynamicsFactorTGyro` 中新增接受平滑气动先验配置 + 墙面几何 $(d_{k,0}, \mathbf{n}_k, \mathbf{p}_0)$ + AI 残差外力 $\Delta \hat{\mathbf{F}}_{\text{AI}}$ 的构造函数重载（保留旧构造函数兼容原版 baseline 对比）；<br/>2. 用无量纲 $C^1$ smoothstep 先验替代 `clip(k*(y - D + D1), 0, 1.5)`，去掉调试 `printf`（避免 100 Hz 串口/终端 I/O 卡顿！）；<br/>3. 统一力与加速度的单位，并在 `pos_err` 与 `vel_err` 中补齐 $\mathbf{J}_{F,\mathbf{p}}(\mathbf{p}_i)$ 对 `H1` 的解析雅可比。 |
 | `SC-MPC/GTSAMIntegration/JPCM.h` & `JPCM.cpp` | 在 `buildJoinedFG` 与单点 `buildFactorGraph` 中：<br/>1. 应用 $\Delta \mathbf{p}_{\text{safe}}$ 与 `speed_scale` 修正参考轨迹序列 `des_seq`；<br/>2. 根据 AI 协方差缩放系数动态调整 `PriorFactor<Pose3>`（沿墙面法向加权）、`PriorFactor<Vector3>` 与 `BetForceMoments` 的噪声模型标准差；<br/>3. 将实时墙面几何与 $\Delta \hat{\mathbf{F}}_{\text{AI}}$ 传入每一步的 `DynamicsFactorTGyro`。 |
 | `SC-MPC/include/PX4CtrlParam.h` & `src/PX4CtrlParam.cpp` & `config/*.yaml` | 新增 `smooth_aero_prior` 与 `ai_adaptation` 参数块（配置 $l_a, R, \xi_{\text{on}}, \xi_{\min}, A_{F,\text{nom}}$、最大残差力限幅、消息超时阈值及消融模式开关 `aero_mode: legacy_piecewise \| smooth_prior \| ai_hybrid`）。 |
 | `SC-MPC/app/JPCM_node.cpp` & `src/PX4CtrlFSM.cpp` | 新增 ROS 订阅器接收雷达墙面几何与 AI 混合补偿消息；超时或切回保守挡位时自动清零 AI 项并打印告警日志。 |

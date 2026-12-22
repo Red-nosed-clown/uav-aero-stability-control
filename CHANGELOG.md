@@ -1,5 +1,51 @@
 # 更新日志
 
+## 2026-12-22
+
+### 整理单墙实验复现指南与可核对的结果
+
+- **涉及模块**：[仓库首页](README.md)、[实验设计](docs/sc_mpc_ai_improvement_design.md)、[结果样例](experiments/sc_mpc/)
+- **变更类型**：文档
+- **变更摘要**：列出 CPU 与 Isaac 入口、环境依赖和完整复跑命令，区分 20 步原配置与 60 步扩展实验。保存闭环统计、同轨迹力预测统计和一张强吸力示例图。
+- **验证方式**：在独立仓库运行 CPU 圆轨迹，复用本地 GTSAM 4.0.3 编译求解器，重新训练策略并通过 24 组零残差检查。复跑 60 步、倍率 1.3、种子 0 的四组 Isaac 对照，图像与归档一致。用已有 96 回合日志重新生成两张汇总表并核对。
+
+## 2026-12-21
+
+### 接入原版 SC-MPC 因子图与历史残差对照
+
+- **涉及模块**：[Isaac 入口](training/scripts/evaluation/sc_mpc_native.py)、[原版因子与残差](training/scripts/evaluation/native_scmpc/)、[实验记录](docs/sc_mpc_ai_improvement_design.md)
+- **变更类型**：新增
+- **变更摘要**：使用原版单点建图、动力学因子与 GTSAM 4.0.3 求解器，比较无吸力预测、标称吸力、历史均值残差和 PPO 残差。
+- **验证方式**：完整工作区运行 96 回合，复核 24 组零残差、22064 个物理步和 14400 个同轨迹力预测样本。未运行完整 ROS 链路或实飞。
+
+### 在 Isaac Sim 中复现单墙圆轨迹对照实验
+
+- **涉及模块**：[Isaac 仿真](training/scripts/evaluation/sc_mpc_isaac.py)、[设计文档](docs/sc_mpc_ai_improvement_design.md)
+- **变更类型**：新增
+- **变更摘要**：新增独立 PhysX 场景与四旋翼内环，复用三维线性时变 MPC，导出四组对照结果与 USD 回放。
+- **验证方式**：在 NavRL 中运行 5 cm 和 1 cm 净空测试，复算 CSV 和逐帧核对回放。未验证原版 GTSAM 或实飞。
+
+### 重建论文单墙圆轨迹与上下巡检轨迹
+
+- **涉及模块**：[三维 CPU 仿真](training/scripts/evaluation/sc_mpc_paper.py)、[设计文档](docs/sc_mpc_ai_improvement_design.md)
+- **变更类型**：新增
+- **变更摘要**：按图 6 生成沿墙圆轨迹，按图 10(c) 关键点近似巡检高度。记录模型简化与读图假设，导出参考轨迹、闭环数据和图形。
+- **验证方式**：运行两类三维 CPU 对照实验，核对几何、速度、噪声和误差统计。未运行原版 GTSAM 或 Isaac Sim。
+
+### 新增 SC-MPC 单墙平面闭环仿真
+
+- **涉及模块**：[CPU 仿真](training/scripts/evaluation/sc_mpc_single_wall.py)、[设计文档](docs/sc_mpc_ai_improvement_design.md)
+- **变更类型**：新增
+- **变更摘要**：读取 MPC Vicon 配置，在平面模型中对照无扰动、环境吸力及预测补偿，提供预测步数、环境倍率和 CSV 输出选项。
+- **验证方式**：运行 20 步与 60 步对照，复算 CSV，检查雅可比及补偿方向。未运行原版 GTSAM、Isaac Sim 或实飞。
+
+### 单墙近壁飞行的强化学习增强 SC-MPC 设计
+
+- **涉及模块**：[SC-MPC 改进设计](docs/sc_mpc_ai_improvement_design.md)
+- **变更类型**：文档
+- **变更摘要**：保留 SC-MPC 分段线性先验，以单维法向残差力修正预测。明确历史观测、域随机化、参数核验和开环及闭环实验。现有训练与控制接口保持不变。
+- **验证方式**：核对动力学因子、启动配置、15 维与 12 维观测，数值检查方向和质量换算。未运行训练、闭环仿真或实飞。
+
 ## 2026-12-18
 
 ### 修复仿真近壁吸力方向
